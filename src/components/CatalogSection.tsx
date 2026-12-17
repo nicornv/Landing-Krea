@@ -1,0 +1,392 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  CATEGORIAS,
+  CATEGORIA_LABELS,
+  PRODUCTOS,
+  type Product,
+} from '../data/kreaData';
+import { useDrivePhotos } from '../hooks/useDrivePhotos';
+import { cn, EDITORIAL_EASE } from '../lib/utils';
+
+interface CatalogSectionProps {
+  onSelectProduct: (product: Product) => void;
+}
+
+const BASE_SPEED_PX_PER_SEC = 54;
+const HOVER_SPEED_RATIO = 0.27; // Smoothly slows to ~27% on hover without stopping
+
+function MinimalGeometryPlaceholder({ isOrange }: { isOrange: boolean }) {
+  return (
+    <div className="flex h-full w-full items-center justify-center p-8">
+      <svg
+        viewBox="0 0 120 120"
+        fill="none"
+        aria-hidden="true"
+        className={cn(
+          'h-24 w-24 transition-transform duration-500 ease-out group-hover:-rotate-6 group-hover:scale-105',
+          isOrange ? 'text-white/90' : 'text-krea-tinta/80'
+        )}
+      >
+        <polygon
+          points="60,14 102,38 102,84 60,108 18,84 18,38"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeOpacity="0.55"
+        />
+        <polygon
+          points="60,28 88,44 88,76 60,92 32,76 32,44"
+          stroke={isOrange ? '#FFFFFF' : '#D8522E'}
+          strokeWidth="1.5"
+          fill={isOrange ? 'rgba(255,255,255,0.12)' : 'rgba(216,82,46,0.08)'}
+        />
+        <path
+          d="M60 14V61M60 61L102 38M60 61L18 38M60 61V108"
+          stroke="currentColor"
+          strokeWidth="1"
+          strokeOpacity="0.3"
+          strokeDasharray="3 3"
+        />
+      </svg>
+    </div>
+  );
+}
+
+export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
+  const [activeCategory, setActiveCategory] = useState<string>('todo');
+  const [isDragging, setIsDragging] = useState(false);
+  const { photos: drivePhotos } = useDrivePhotos();
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const firstHalfRef = useRef<HTMLDivElement>(null);
+  const isHoveredRef = useRef(false);
+  const prefersReduced = useReducedMotion();
+
+  const motionStateRef = useRef({
+    pos: 0,
+    currentSpeed: BASE_SPEED_PX_PER_SEC,
+    inertiaVel: 0,
+    isDragging: false,
+    isTouchActive: false,
+    startX: 0,
+    startPos: 0,
+    lastX: 0,
+    lastTime: 0,
+    moved: false,
+  });
+
+  // Merge live Google Drive photos first when available; seamless fallback to local repo products
+  const allProducts = useMemo<Product[]>(() => {
+    if (drivePhotos.length === 0) return PRODUCTOS;
+
+    const driveProducts: Product[] = drivePhotos.map((photo) => ({
+      id: `drive-${photo.id}`,
+      nombre: photo.name,
+      categoria: 'prototipos a medida',
+      material: 'PLA',
+      medidas: 'A medida',
+      descripcion:
+        'Pieza fabricada en KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
+      imagen: photo.url,
+      destacado: true,
+    }));
+
+    return [...driveProducts, ...PRODUCTOS];
+  }, [drivePhotos]);
+
+  const filteredProducts = useMemo(() => {
+    if (activeCategory === 'todo') return allProducts;
+    return allProducts.filter((p) => p.categoria === activeCategory);
+  }, [activeCategory, allProducts]);
+
+  // Build a seamless half-loop that always exceeds desktop viewport width AND has even length
+  // so the alternating white -> orange -> white -> orange pattern never breaks at the wrap seam.
+  const halfLoopItems = useMemo(() => {
+    if (filteredProducts.length === 0) return [];
+    let copies = Math.max(1, Math.ceil(8 / filteredProducts.length));
+    if ((filteredProducts.length * copies) % 2 !== 0) {
+      copies *= 2;
+    }
+    const items: Product[] = [];
+    for (let c = 0; c < copies; c++) {
+      items.push(...filteredProducts);
+    }
+    return items;
+  }, [filteredProducts]);
+
+  // Continuous RAF auto-scroll + smooth hover deceleration + seamless infinite wrap
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const state = motionStateRef.current;
+    state.pos = 0;
+    state.inertiaVel = 0;
+    state.currentSpeed = prefersReduced ? 0 : BASE_SPEED_PX_PER_SEC;
+    track.scrollLeft = 0;
+
+    let rafId = 0;
+    let lastFrameTime = performance.now();
+
+    const step = (now: number) => {
+      rafId = requestAnimationFrame(step);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      const halfWidth = firstHalfRef.current?.offsetWidth ?? 0;
+      if (halfWidth <= 0) return;
+
+      if (!state.isDragging && !state.isTouchActive) {
+        const targetSpeed = prefersReduced
+          ? 0
+          : isHoveredRef.current
+            ? BASE_SPEED_PX_PER_SEC * HOVER_SPEED_RATIO
+            : BASE_SPEED_PX_PER_SEC;
+
+        // Smooth exponential lerp for deceleration/re-acceleration (never abrupt)
+        const lerpFactor = 1 - Math.exp(-5.5 * dt);
+        state.currentSpeed += (targetSpeed - state.currentSpeed) * lerpFactor;
+
+        // Apply auto-scroll + any residual drag inertia
+        state.pos += state.currentSpeed * dt + state.inertiaVel;
+        state.inertiaVel *= Math.pow(0.92, dt * 60);
+        if (Math.abs(state.inertiaVel) < 0.08) {
+          state.inertiaVel = 0;
+        }
+
+        // Seamless infinite wrap
+        if (state.pos >= halfWidth) {
+          state.pos -= halfWidth;
+        } else if (state.pos < 0) {
+          state.pos += halfWidth;
+        }
+
+        track.scrollLeft = state.pos;
+      }
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [halfLoopItems, prefersReduced]);
+
+  // Smooth drag-to-scroll (mouse pointer)
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      motionStateRef.current.isTouchActive = true;
+      return;
+    }
+    const track = trackRef.current;
+    if (!track) return;
+
+    const state = motionStateRef.current;
+    state.isDragging = true;
+    state.moved = false;
+    state.inertiaVel = 0;
+    state.startX = e.clientX;
+    state.startPos = state.pos;
+    state.lastX = e.clientX;
+    state.lastTime = performance.now();
+
+    setIsDragging(true);
+    try {
+      track.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = motionStateRef.current;
+    if (!state.isDragging || e.pointerType === 'touch') return;
+    const track = trackRef.current;
+    const halfWidth = firstHalfRef.current?.offsetWidth ?? 0;
+    if (!track || halfWidth <= 0) return;
+
+    const dx = e.clientX - state.startX;
+    if (Math.abs(dx) > 5) {
+      state.moved = true;
+    }
+
+    const now = performance.now();
+    const dtMs = Math.max(1, now - state.lastTime);
+    const instantVel = ((state.lastX - e.clientX) / dtMs) * 16;
+    state.inertiaVel = state.inertiaVel * 0.6 + instantVel * 0.4;
+    state.lastX = e.clientX;
+    state.lastTime = now;
+
+    let nextPos = state.startPos - dx;
+    while (nextPos >= halfWidth) nextPos -= halfWidth;
+    while (nextPos < 0) nextPos += halfWidth;
+
+    state.pos = nextPos;
+    track.scrollLeft = nextPos;
+  };
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const state = motionStateRef.current;
+    if (e.pointerType === 'touch') {
+      state.isTouchActive = false;
+      if (trackRef.current) {
+        state.pos = trackRef.current.scrollLeft;
+      }
+      return;
+    }
+    if (!state.isDragging) return;
+    state.isDragging = false;
+    setIsDragging(false);
+
+    try {
+      trackRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const renderCard = (product: Product, idx: number, keyPrefix: string) => {
+    const isOrange = idx % 2 === 1;
+    return (
+      <article
+        key={`${keyPrefix}-${product.id}-${idx}`}
+        onMouseEnter={() => {
+          isHoveredRef.current = true;
+        }}
+        onMouseLeave={() => {
+          isHoveredRef.current = false;
+        }}
+        onClick={() => {
+          if (!motionStateRef.current.moved) {
+            onSelectProduct(product);
+          }
+        }}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelectProduct(product);
+          }
+        }}
+        className="group w-[212px] sm:w-[238px] lg:w-[252px] shrink-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-krea-accent rounded-xl"
+      >
+        <div
+          className={cn(
+            'aspect-square w-full overflow-hidden rounded-xl transition-transform duration-300 ease-out group-hover:-translate-y-1',
+            isOrange ? 'bg-[#D8522E]' : 'bg-white'
+          )}
+        >
+          {product.imagen ? (
+            <img
+              src={product.imagen}
+              alt={product.nombre}
+              loading="lazy"
+              draggable={false}
+              className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+            />
+          ) : (
+            <MinimalGeometryPlaceholder isOrange={isOrange} />
+          )}
+        </div>
+
+        <div className="mt-3 px-0.5">
+          <h3 className="text-[15px] font-normal leading-snug tracking-[-0.015em] text-white/95 transition-colors group-hover:text-white">
+            {product.nombre}
+          </h3>
+          <p className="mt-0.5 text-[12.5px] font-light text-white/45">
+            {product.material} · {CATEGORIA_LABELS[product.categoria] ?? product.categoria}
+          </p>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <section
+      id="catalogo"
+      className="relative overflow-hidden bg-krea-dark-bg dark-ambient-glow py-24 sm:py-32 text-white"
+    >
+      <div className="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <motion.h2
+            initial={prefersReduced ? false : { opacity: 0, y: 18 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 'some' }}
+            transition={{ duration: 0.6, ease: EDITORIAL_EASE }}
+            className="font-display text-[clamp(2rem,4.4vw,3.5rem)] font-light leading-[1.05] tracking-[-0.035em] text-white"
+          >
+            Piezas <span className="font-medium">destacadas</span>
+          </motion.h2>
+
+          <div
+            role="tablist"
+            aria-label="Categorías de catálogo"
+            className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-1"
+          >
+            {CATEGORIAS.map((cat) => {
+              const isActive = activeCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  role="tab"
+                  type="button"
+                  aria-selected={isActive}
+                  onClick={() => setActiveCategory(cat)}
+                  className={cn(
+                    'relative shrink-0 rounded-lg px-3.5 py-1.5 text-[13.5px] font-light transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-krea-accent',
+                    isActive ? 'text-white font-normal' : 'text-white/55 hover:text-white'
+                  )}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="activeCatalogTab"
+                      transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                      className="absolute inset-0 rounded-lg bg-krea-accent"
+                    />
+                  )}
+                  <span className="relative z-10">{CATEGORIA_LABELS[cat] ?? cat}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Continuous auto-scrolling carousel with smooth hover slowdown, drag-to-scroll & edge fades */}
+      <div className="relative mt-10">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-20 w-8 sm:w-16 lg:w-24 bg-gradient-to-r from-[#0A0A0A] to-transparent"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 z-20 w-8 sm:w-16 lg:w-24 bg-gradient-to-l from-[#0A0A0A] to-transparent"
+        />
+
+        <div
+          ref={trackRef}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onMouseLeave={() => {
+            isHoveredRef.current = false;
+          }}
+          data-lenis-prevent
+          className={cn(
+            'carousel-edge-mask no-scrollbar flex overflow-x-auto pb-4 pt-1 select-none',
+            isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          )}
+        >
+          {/* Half 1 (measured for exact modulo infinite wrap) */}
+          <div ref={firstHalfRef} className="flex shrink-0 gap-5 pr-5">
+            {halfLoopItems.map((product, idx) => renderCard(product, idx, 'a'))}
+          </div>
+
+          {/* Half 2 (identical seamless continuation) */}
+          <div className="flex shrink-0 gap-5 pr-5" aria-hidden="true">
+            {halfLoopItems.map((product, idx) => renderCard(product, idx, 'b'))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
