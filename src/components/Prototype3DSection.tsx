@@ -595,7 +595,7 @@ export function Prototype3DSection() {
   );
 
   return (
-    <section id="prototipo-3d" className="relative overflow-visible bg-white pt-24 pb-28 sm:pt-32 sm:pb-32">
+    <section id="prototipo-3d" className="relative overflow-visible bg-white pt-24 pb-24 sm:pt-32 sm:pb-24">
       <div className="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12">
         <motion.div
           initial={prefersReduced ? false : { opacity: 0, y: 18 }}
