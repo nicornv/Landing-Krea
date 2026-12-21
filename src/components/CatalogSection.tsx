@@ -7,7 +7,24 @@ import {
   type Product,
 } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
+import { interleaveByTone, type PhotoTone } from '../lib/photoTone';
 import { cn, EDITORIAL_EASE } from '../lib/utils';
+
+function inferDriveCategory(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes('maqueta') || lower.includes('volumetr')) return 'maquetas';
+  if (lower.includes('navid') || lower.includes('snoopy') || lower.includes('grinch') || lower.includes('gnomo') || lower.includes('árbol') || lower.includes('arbol')) {
+    return 'especial navidad';
+  }
+  if (lower.includes('soporte') || lower.includes('organizador') || lower.includes('joystick') || lower.includes('auricular')) {
+    return 'funcionales y accesorios';
+  }
+  if (lower.includes('maceta') || lower.includes('lámpara') || lower.includes('lampara') || lower.includes('jarrón') || lower.includes('jarron')) {
+    return 'decoración y diseño';
+  }
+  if (lower.includes('celos') || lower.includes('moldura')) return 'elementos arquitectónicos';
+  return 'prototipos a medida';
+}
 
 interface CatalogSectionProps {
   onSelectProduct: (product: Product) => void;
@@ -94,28 +111,47 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
     moved: false,
   });
 
-  // Merge live Google Drive photos first when available; seamless fallback to local repo products
+  // Merge live Google Drive stock photos + local stock, strictly alternating white <-> orange
   const allProducts = useMemo<Product[]>(() => {
-    if (drivePhotos.length === 0) return PRODUCTOS;
-
     const driveProducts: Product[] = drivePhotos.map((photo) => ({
       id: `drive-${photo.id}`,
       nombre: photo.name,
-      categoria: 'prototipos a medida',
+      categoria: inferDriveCategory(photo.name),
       material: 'PLA',
       medidas: 'A medida',
       descripcion:
-        'Pieza fabricada en KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
+        'Pieza del stock de KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
       imagen: photo.url,
+      tone: photo.tone,
       destacado: true,
     }));
 
-    return [...driveProducts, ...PRODUCTOS];
+    const withPhoto = [...driveProducts, ...PRODUCTOS.filter((p) => Boolean(p.imagen))].map(
+      (p) => ({
+        ...p,
+        tone: (p.tone ?? 'white') as PhotoTone,
+      })
+    );
+
+    const interleavedPhotos = interleaveByTone(withPhoto, 'white');
+    const withoutPhoto = PRODUCTOS.filter((p) => !p.imagen);
+
+    return [...interleavedPhotos, ...withoutPhoto];
   }, [drivePhotos]);
 
   const filteredProducts = useMemo(() => {
-    if (activeCategory === 'todo') return allProducts;
-    return allProducts.filter((p) => p.categoria === activeCategory);
+    const list =
+      activeCategory === 'todo'
+        ? allProducts
+        : allProducts.filter((p) => p.categoria === activeCategory);
+
+    // Maintain strict white <-> orange photo alternation inside every filtered tab too
+    const photos = list
+      .filter((p) => Boolean(p.imagen))
+      .map((p) => ({ ...p, tone: (p.tone ?? 'white') as PhotoTone }));
+    const blueprints = list.filter((p) => !p.imagen);
+
+    return [...interleaveByTone(photos, 'white'), ...blueprints];
   }, [activeCategory, allProducts]);
 
   // Reset mobile horizontal scroll to start instantaneously when category changes

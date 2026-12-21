@@ -1,9 +1,10 @@
 const DEFAULT_FOLDER_ID = '101NZ0K5mSBXgu8D-GvXdluffuS5Qit6c';
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif)$/i;
 
 interface DriveFileItem {
   id: string;
   name: string;
-  createdTime: string;
+  createdTime?: string;
   mimeType?: string;
 }
 
@@ -12,90 +13,118 @@ interface DriveFilesResponse {
   error?: { message?: string };
 }
 
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
 function cleanFileName(rawName: string): string {
-  const withoutExt = rawName.replace(/\.[^/.]+$/, '');
-  return withoutExt.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Pieza KREA 3D';
+  const decoded = decodeHtmlEntities(rawName);
+  const withoutExt = decoded.replace(/\.[^/.]+$/, '');
+  const spaced = withoutExt.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!spaced) return 'Pieza KREA 3D';
+
+  // Convert ALL CAPS filenames into clean editorial Title Case
+  if (spaced === spaced.toUpperCase()) {
+    return spaced
+      .toLowerCase()
+      .split(' ')
+      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+      .join(' ');
+  }
+  return spaced;
+}
+
+async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<DriveFileItem[] | null> {
+  const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
+  const params = new URLSearchParams({
+    q: query,
+    fields: 'files(id,name,createdTime,mimeType)',
+    orderBy: 'createdTime desc,name asc',
+    pageSize: '100',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+    key: apiKey,
+  });
+
+  const driveRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    { headers: { Accept: 'application/json' } }
+  );
+
+  if (!driveRes.ok) return null;
+  const data = (await driveRes.json()) as DriveFilesResponse;
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+async function fetchViaPublicFolderView(folderId: string): Promise<DriveFileItem[]> {
+  const res = await fetch(
+    `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`,
+    {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveSync/1.0)',
+        Accept: 'text/html',
+      },
+    }
+  );
+  if (!res.ok) return [];
+
+  const html = await res.text();
+  const entryRegex = /id="entry-([^"]+)"[\s\S]*?flip-entry-title">([^<]+)</g;
+  const items: DriveFileItem[] = [];
+  let match: RegExpExecArray | null;
+
+  while ((match = entryRegex.exec(html)) !== null) {
+    const id = match[1].trim();
+    const rawName = decodeHtmlEntities(match[2].trim());
+    if (id && IMAGE_EXT_REGEX.test(rawName)) {
+      items.push({ id, name: rawName, createdTime: '' });
+    }
+  }
+
+  return items;
 }
 
 export default async (_req: Request) => {
   const getEnv = (key: string): string | undefined => {
-    const netlifyGlobal = (globalThis as { Netlify?: { env?: { get: (k: string) => string | undefined } } }).Netlify;
+    const netlifyGlobal = (
+      globalThis as { Netlify?: { env?: { get: (k: string) => string | undefined } } }
+    ).Netlify;
     return netlifyGlobal?.env?.get(key) ?? process.env[key];
   };
 
   const apiKey = getEnv('GOOGLE_DRIVE_API_KEY')?.trim();
   const folderId = getEnv('GOOGLE_DRIVE_FOLDER_ID')?.trim() || DEFAULT_FOLDER_ID;
 
-  // Fallback-friendly response when API key is not configured yet
-  if (!apiKey) {
-    return Response.json(
-      {
-        source: 'fallback',
-        configured: false,
-        folderId,
-        photos: [],
-      },
-      {
-        status: 200,
-        headers: {
-          'Cache-Control': 'public, max-age=60',
-        },
-      }
-    );
-  }
-
   try {
-    const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
-    const params = new URLSearchParams({
-      q: query,
-      fields: 'files(id,name,createdTime,mimeType)',
-      orderBy: 'createdTime desc,name asc',
-      pageSize: '100',
-      supportsAllDrives: 'true',
-      includeItemsFromAllDrives: 'true',
-      key: apiKey,
-    });
+    let files: DriveFileItem[] | null = null;
+    let source = 'google-drive-public';
 
-    const driveRes = await fetch(
-      `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-      {
-        headers: {
-          Accept: 'application/json',
-        },
+    if (apiKey) {
+      files = await fetchViaDriveApi(folderId, apiKey);
+      if (files !== null) {
+        source = 'google-drive-api';
       }
-    );
-
-    if (!driveRes.ok) {
-      return Response.json(
-        {
-          source: 'fallback',
-          configured: true,
-          error: `Google Drive API responded with status ${driveRes.status}`,
-          photos: [],
-        },
-        {
-          status: 200,
-          headers: {
-            'Cache-Control': 'public, max-age=60',
-          },
-        }
-      );
     }
 
-    const data = (await driveRes.json()) as DriveFilesResponse;
-    const files = Array.isArray(data.files) ? data.files : [];
+    if (files === null) {
+      files = await fetchViaPublicFolderView(folderId);
+    }
 
     const photos = files.map((file) => ({
       id: file.id,
       name: cleanFileName(file.name),
-      url: `https://lh3.googleusercontent.com/d/${file.id}`,
-      createdTime: file.createdTime,
+      url: `https://lh3.googleusercontent.com/d/${file.id}=w1200`,
+      createdTime: file.createdTime ?? '',
     }));
 
     return Response.json(
       {
-        source: 'google-drive',
-        configured: true,
+        source,
         folderId,
         count: photos.length,
         photos,
@@ -111,7 +140,7 @@ export default async (_req: Request) => {
     return Response.json(
       {
         source: 'fallback',
-        configured: true,
+        folderId,
         error: err instanceof Error ? err.message : 'Unexpected Drive fetch error',
         photos: [],
       },

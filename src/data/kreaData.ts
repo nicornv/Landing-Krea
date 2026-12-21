@@ -1,3 +1,5 @@
+import type { PhotoTone } from '../lib/photoTone';
+
 export interface Product {
   id: string;
   nombre: string;
@@ -6,6 +8,7 @@ export interface Product {
   medidas: string;
   descripcion: string;
   imagen: string;
+  tone?: PhotoTone;
   destacado: boolean;
 }
 
@@ -77,6 +80,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Base soporte orgánica diseñada a medida para joystick de PS5, impresa en 3D en PLA con calce firme y preciso.',
     imagen: './img/soporte-joystick-ps5.jpg',
+    tone: 'white',
     destacado: true,
   },
   {
@@ -88,6 +92,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Medalla en relieve impresa en 3D para grupos, colegios y eventos. Se adapta con nombre, logo o diseño propio.',
     imagen: './img/medalla-campamento.jpg',
+    tone: 'orange',
     destacado: true,
   },
   {
@@ -99,6 +104,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Soporte minimalista de escritorio para auriculares impreso en 3D en PLA negro mate.',
     imagen: './img/soporte-auricular-escritorio.jpg',
+    tone: 'white',
     destacado: true,
   },
   {
@@ -110,6 +116,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Figura minimalista impresa en 3D en PLA color crema mate, ideal para repisas o centros de mesa.',
     imagen: './img/gnomo-navideno.jpg',
+    tone: 'orange',
     destacado: true,
   },
   {
@@ -121,6 +128,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Árbol geométrico con textura acanalada en espiral, base plegada y estrella superior en PLA de alta definición.',
     imagen: './img/arbol-navideno-nuevo.jpg',
+    tone: 'white',
     destacado: true,
   },
   {
@@ -132,6 +140,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Figura decorativa impresa en 3D en PLA multicolor con terminación limpia y detallada.',
     imagen: './img/snoopy-navideno.jpg',
+    tone: 'orange',
     destacado: true,
   },
   {
@@ -143,6 +152,7 @@ export const PRODUCTOS: Product[] = [
     descripcion:
       'Figura decorativa impresa en 3D en PLA con textura superficial de alta definición.',
     imagen: './img/grinch-navideno.jpg',
+    tone: 'white',
     destacado: true,
   },
   {
