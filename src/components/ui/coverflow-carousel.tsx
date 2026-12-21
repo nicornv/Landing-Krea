@@ -204,9 +204,30 @@ export function CoverflowCarousel({
           : i - currentPos;
         const absOffset = Math.abs(offset);
 
-        // Hide far-off cards cleanly outside the lateral fades
-        if (absOffset > 3.55) {
+        // Hide far-off cards cleanly after smooth outer-edge fade completes
+        const maxVisible = effectiveLoop ? Math.min(3.55, ringCount / 2) : 3.55;
+        const fadeStart = Math.max(2.15, maxVisible - 1.25);
+
+        if (absOffset >= maxVisible) {
           el.style.visibility = 'hidden';
+          el.style.opacity = '0';
+          el.style.pointerEvents = 'none';
+          continue;
+        }
+
+        // Keep center & mid cards 100% solid (opacity: 1); smoothly fade ONLY the outermost card before ring wrap
+        let edgeOpacity = 1;
+        if (absOffset > fadeStart) {
+          const t = Math.max(
+            0,
+            Math.min(1, (maxVisible - absOffset) / Math.max(0.01, maxVisible - fadeStart))
+          );
+          edgeOpacity = t * t * (3 - 2 * t); // smoothstep
+        }
+
+        if (edgeOpacity <= 0.005) {
+          el.style.visibility = 'hidden';
+          el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           continue;
         }
@@ -228,7 +249,7 @@ export function CoverflowCarousel({
         const scale = Math.max(0.74, 1 - absOffset * 0.105);
         const zIndex = Math.round(100 - absOffset * 20);
 
-        // Solid cards (opacity: 1, zero bleed-through!) with subtle progressive blur & brightness matching Hero depth
+        // Solid inner cards with subtle progressive blur & brightness matching Hero depth
         const blurPx =
           absOffset <= 0.15
             ? 0
@@ -241,7 +262,7 @@ export function CoverflowCarousel({
         el.style.visibility = 'visible';
         el.style.pointerEvents = absOffset <= 2.6 ? 'auto' : 'none';
         el.style.zIndex = String(zIndex);
-        el.style.opacity = '1';
+        el.style.opacity = edgeOpacity.toFixed(3);
         el.style.transform = `translate3d(${translateXPercent.toFixed(2)}%, 0, ${translateZPx.toFixed(1)}px) rotateY(${rotateYDeg.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
         el.style.filter =
           blurPx > 0.04 || brightness < 0.995
@@ -436,17 +457,7 @@ export function CoverflowCarousel({
         }
       }}
     >
-      {/* Subtle lateral edge fades integrating with the #0A0A0A dark section */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 z-[120] w-10 sm:w-20 lg:w-28 bg-gradient-to-r from-[#0A0A0A] to-transparent"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 right-0 z-[120] w-10 sm:w-20 lg:w-28 bg-gradient-to-l from-[#0A0A0A] to-transparent"
-      />
-
-      {/* 3D Perspective Coverflow Stage */}
+      {/* 3D Perspective Coverflow Stage with smooth horizontal edge mask */}
       <div
         ref={stageRef}
         role="region"
@@ -461,6 +472,10 @@ export function CoverflowCarousel({
         style={{
           touchAction: 'pan-y',
           perspective: `calc(${cardWidth} * ${perspective})`,
+          maskImage:
+            'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
         }}
         className={cn(
           'relative mx-auto flex w-full items-center justify-center overflow-hidden py-10 outline-none',
