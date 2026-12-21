@@ -595,19 +595,19 @@ export function Prototype3DSection() {
   );
 
   return (
-    <section id="prototipo-3d" className="bg-white pt-24 pb-0 sm:pt-32">
+    <section id="prototipo-3d" className="bg-white pt-24 pb-10 sm:pt-32 sm:pb-14">
       <div className="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12">
         <motion.div
           initial={prefersReduced ? false : { opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
-          className="mb-10 max-w-[640px]"
+          className="mb-10 max-w-4xl"
         >
-          <h2 className="font-display text-[clamp(2rem,4.2vw,3.35rem)] font-light leading-[1.08] tracking-[-0.04em] text-krea-tinta">
+          <h2 className="font-display text-[clamp(2rem,4.2vw,3.35rem)] font-light leading-[1.08] tracking-[-0.04em] text-krea-tinta md:whitespace-nowrap">
             Probá tu pieza en <span className="font-medium">tiempo real</span>
           </h2>
-          <p className="mt-3 text-[15.5px] font-light leading-[1.6] text-krea-suave">
+          <p className="mt-3 max-w-[640px] text-[15.5px] font-light leading-[1.6] text-krea-suave">
             Girá el modelo, compará materiales y elegí cualquier color de filamento, o arrastrá tu
             propio archivo .STL o .3MF para previsualizarlo antes de imprimir.
           </p>
@@ -619,8 +619,9 @@ export function Prototype3DSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.6, delay: 0.06, ease: EDITORIAL_EASE }}
-          className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111113] text-white shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)]"
+          className="rounded-xl shadow-[0_28px_70px_-14px_rgba(0,0,0,0.42),0_12px_28px_-8px_rgba(0,0,0,0.28),0_2px_6px_rgba(0,0,0,0.14)]"
         >
+          <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111113] text-white">
           {/* Minimal studio window top bar */}
           <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#161618] px-4 py-3 sm:px-5">
             <div className="flex items-center gap-3 min-w-0">
@@ -846,6 +847,7 @@ export function Prototype3DSection() {
                 <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
               </a>
             </div>
+          </div>
           </div>
         </motion.div>
       </div>

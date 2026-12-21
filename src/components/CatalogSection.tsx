@@ -227,7 +227,7 @@ export function CatalogSection() {
           slides={slides}
           cardWidth="clamp(220px, 22vw, 300px)"
           rotate={38}
-          depth={0.55}
+          depth={0.82}
           perspective={3.2}
           loop={slides.length > 1}
           autoPlayMs={3800}

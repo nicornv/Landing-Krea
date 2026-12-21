@@ -50,7 +50,7 @@ export function CoverflowCarousel({
   slides,
   cardWidth = 'clamp(220px, 22vw, 300px)',
   rotate = 38,
-  depth = 0.55,
+  depth = 0.82,
   perspective = 3.2,
   loop = true,
   autoPlayMs = 3800,
@@ -211,8 +211,16 @@ export function CoverflowCarousel({
           continue;
         }
 
-        const translateXPercent = offset * 68;
-        const translateZPx = -absOffset * depth * 220;
+        // Wide center separation + front-loaded Z falloff so rotated wings NEVER intersect in 3D at offset ~0.5
+        const sign = offset < 0 ? -1 : 1;
+        const translateXPercent =
+          offset === 0
+            ? 0
+            : sign * (Math.min(absOffset, 1) * 104 + Math.max(0, absOffset - 1) * 66);
+        const translateZPx = -(
+          Math.pow(Math.min(absOffset, 1), 0.72) * 130 +
+          absOffset * depth * 175
+        );
         const rotateYDeg = Math.max(
           -rotate * 1.35,
           Math.min(rotate * 1.35, -offset * rotate)
