@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { MotionConfig } from 'framer-motion';
 import Lenis from 'lenis';
 import { Navbar } from './components/Navbar';
@@ -10,11 +10,8 @@ import { ManifestoSection } from './components/ManifestoSection';
 import { Prototype3DSection } from './components/Prototype3DSection';
 import { ContactCTA } from './components/ContactCTA';
 import { TraditionalFooter } from './components/TraditionalFooter';
-import { ProductModal } from './components/ProductModal';
-import type { Product } from './data/kreaData';
 
 export function App() {
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   // Smooth editorial Lenis scroll synchronized with RAF (respects prefers-reduced-motion)
   useEffect(() => {
@@ -64,18 +61,13 @@ export function App() {
           <Hero />
           <EditorialStatement />
           <GalleryWall />
-          <CatalogSection onSelectProduct={setSelectedProduct} />
+          <CatalogSection />
           <ManifestoSection />
           <Prototype3DSection />
           <ContactCTA />
         </main>
 
         <TraditionalFooter />
-
-        <ProductModal
-          product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
-        />
       </div>
     </MotionConfig>
   );

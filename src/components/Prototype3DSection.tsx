@@ -619,7 +619,7 @@ export function Prototype3DSection() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.6, delay: 0.06, ease: EDITORIAL_EASE }}
-          className="overflow-hidden rounded-xl border border-krea-tinta/10 bg-[#111113] text-white shadow-contact-lg"
+          className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#111113] text-white shadow-[0_30px_80px_-20px_rgba(0,0,0,0.45)]"
         >
           {/* Minimal studio window top bar */}
           <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#161618] px-4 py-3 sm:px-5">
@@ -668,16 +668,6 @@ export function Prototype3DSection() {
                 aria-label="Visor 3D interactivo de KREA"
                 className="h-full w-full cursor-grab active:cursor-grabbing touch-pan-y md:touch-none"
               />
-
-              {/* Viewport hint (moves neatly to top-left when multi-plate bar is shown so they never collide) */}
-              <div
-                className={cn(
-                  'pointer-events-none absolute left-4 text-[12px] font-light text-white/45',
-                  showPlateSelector ? 'top-3.5' : 'bottom-4'
-                )}
-              >
-                Arrastrá para girar 360° · Zoom con rueda
-              </div>
 
               {/* Minimalist Floating Plate Selector (ONLY visible when file has >= 2 plates/objects) */}
               {showPlateSelector && (
@@ -818,13 +808,17 @@ export function Prototype3DSection() {
                         setIsDragOver(false);
                         handle3DFile(e.dataTransfer.files?.[0]);
                       }}
-                      className="flex w-full items-center gap-2.5 rounded-lg border border-dashed border-white/18 bg-white/[0.02] px-3.5 py-3 text-left transition-colors hover:border-krea-accent/60 hover:bg-white/[0.04]"
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-lg border px-3.5 py-3 text-left transition-colors',
+                        isDragOver
+                          ? 'border-krea-accent/60 bg-krea-accent/10'
+                          : 'border-white/10 bg-white/[0.04] hover:border-white/25 hover:bg-white/[0.07]'
+                      )}
                     >
                       <Upload className="h-4 w-4 shrink-0 text-krea-accent" />
-                      <span className="text-[12.5px] font-light leading-snug text-white/70">
-                        Subí o arrastrá tu archivo{' '}
-                        <span className="font-normal text-white">.STL</span> o{' '}
-                        <span className="font-normal text-white">.3MF</span> para previsualizarlo
+                      <span className="text-[13px] font-light leading-snug text-white/80">
+                        Subir archivo <span className="font-normal text-white">.STL</span> o{' '}
+                        <span className="font-normal text-white">.3MF</span>
                       </span>
                     </button>
                   )}

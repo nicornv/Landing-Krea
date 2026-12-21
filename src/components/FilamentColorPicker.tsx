@@ -4,13 +4,6 @@ import { cn } from '../lib/utils';
 
 export const KREA_DEFAULT_HEX = '#D8522E';
 
-const QUICK_SWATCHES = [
-  { name: 'Terracota KREA', hex: '#D8522E' },
-  { name: 'Negro Mate', hex: '#1A1A1A' },
-  { name: 'Crema Hueso', hex: '#E8E2D5' },
-  { name: 'Blanco Puro', hex: '#F7F7F5' },
-] as const;
-
 interface RGB {
   r: number;
   g: number;
@@ -359,32 +352,6 @@ export function FilamentColorPicker({ value, onChange }: FilamentColorPickerProp
               className="sr-only"
             />
           </label>
-        </div>
-      </div>
-
-      {/* Minimal quick shortcuts */}
-      <div className="flex items-center justify-between pt-0.5">
-        <span className="text-[11px] font-light text-white/38">Atajos</span>
-        <div className="flex items-center gap-2">
-          {QUICK_SWATCHES.map((swatch) => {
-            const active = value.toUpperCase() === swatch.hex;
-            return (
-              <button
-                key={swatch.hex}
-                type="button"
-                onClick={() => onChange(swatch.hex)}
-                aria-label={swatch.name}
-                title={swatch.name}
-                className={cn(
-                  'h-4.5 w-4.5 h-[18px] w-[18px] rounded-full transition-transform duration-150',
-                  active
-                    ? 'ring-2 ring-krea-accent ring-offset-1 ring-offset-[#151517] scale-110'
-                    : 'ring-1 ring-white/20 hover:scale-110'
-                )}
-                style={{ backgroundColor: swatch.hex }}
-              />
-            );
-          })}
         </div>
       </div>
     </div>

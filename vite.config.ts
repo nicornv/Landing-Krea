@@ -5,6 +5,14 @@ const DEFAULT_FOLDER_ID = '101NZ0K5mSBXgu8D-GvXdluffuS5Qit6c';
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif)$/i;
 const SAFE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
 
+interface DevDriveItem {
+  id: string;
+  name: string;
+  category: string;
+  thumbnailLink?: string;
+  createdTime?: string;
+}
+
 function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&amp;/g, '&')
@@ -28,6 +36,82 @@ function cleanFileName(rawName: string): string {
       .join(' ');
   }
   return spaced;
+}
+
+function cleanCategoryName(rawName: string): string {
+  const decoded = decodeHtmlEntities(rawName).replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!decoded) return 'General';
+  if (decoded === decoded.toUpperCase()) {
+    return decoded
+      .toLowerCase()
+      .split(' ')
+      .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+      .join(' ');
+  }
+  return decoded;
+}
+
+async function listDriveApiFiles(
+  query: string,
+  apiKey: string
+): Promise<Array<{ id: string; name: string; thumbnailLink?: string; createdTime?: string }> | null> {
+  const params = new URLSearchParams({
+    q: query,
+    fields: 'files(id,name,thumbnailLink,createdTime,mimeType)',
+    orderBy: 'createdTime desc,name asc',
+    pageSize: '100',
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
+    key: apiKey,
+  });
+  const apiRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
+    { headers: { Accept: 'application/json' } }
+  );
+  if (!apiRes.ok) return null;
+  const data = (await apiRes.json()) as {
+    files?: Array<{ id: string; name: string; thumbnailLink?: string; createdTime?: string }>;
+  };
+  return Array.isArray(data.files) ? data.files : [];
+}
+
+async function parsePublicFolderEntries(
+  folderId: string
+): Promise<{ images: Array<{ id: string; name: string }>; folders: Array<{ id: string; name: string }> }> {
+  const htmlRes = await fetch(
+    `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`,
+    {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveSync/1.0)',
+        Accept: 'text/html',
+      },
+    }
+  );
+  if (!htmlRes.ok) return { images: [], folders: [] };
+
+  const html = await htmlRes.text();
+  const images: Array<{ id: string; name: string }> = [];
+  const folders: Array<{ id: string; name: string }> = [];
+
+  const chunks = html.split('id="entry-').slice(1);
+  for (const chunk of chunks) {
+    const idMatch = chunk.match(/^([^"]+)"/);
+    const titleMatch = chunk.match(/flip-entry-title">([^<]+)</);
+    if (!idMatch || !titleMatch) continue;
+
+    const id = idMatch[1].trim();
+    const rawName = decodeHtmlEntities(titleMatch[1].trim());
+    const hrefMatch = chunk.match(/href="([^"]+)"/);
+    const href = hrefMatch ? hrefMatch[1] : '';
+
+    if (href.includes('/folders/') || chunk.includes('aria-label="Folder"')) {
+      folders.push({ id, name: rawName });
+    } else if (IMAGE_EXT_REGEX.test(rawName)) {
+      images.push({ id, name: rawName });
+    }
+  }
+
+  return { images, folders };
 }
 
 function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
@@ -91,77 +175,76 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
         res.end('Unable to fetch Drive image');
       });
 
-      // 2) Live Drive folder listing middleware matching netlify/functions/drive-photos.mts
+      // 2) Live Drive folder + subfolder listing middleware matching netlify/functions/drive-photos.mts
       server.middlewares.use('/.netlify/functions/drive-photos', async (_req, res) => {
         const folderId = env.GOOGLE_DRIVE_FOLDER_ID?.trim() || DEFAULT_FOLDER_ID;
         const apiKey = env.GOOGLE_DRIVE_API_KEY?.trim();
 
         try {
-          let files: Array<{
-            id: string;
-            name: string;
-            thumbnailLink?: string;
-            createdTime?: string;
-          }> | null = null;
+          let files: DevDriveItem[] | null = null;
           let source = 'google-drive-public';
 
           if (apiKey) {
-            const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
-            const params = new URLSearchParams({
-              q: query,
-              fields: 'files(id,name,thumbnailLink,createdTime,mimeType)',
-              orderBy: 'createdTime desc,name asc',
-              pageSize: '100',
-              supportsAllDrives: 'true',
-              includeItemsFromAllDrives: 'true',
-              key: apiKey,
-            });
-            const apiRes = await fetch(
-              `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-              { headers: { Accept: 'application/json' } }
-            );
-            if (apiRes.ok) {
-              const data = (await apiRes.json()) as {
-                files?: Array<{
-                  id: string;
-                  name: string;
-                  thumbnailLink?: string;
-                  createdTime?: string;
-                }>;
-              };
-              files = Array.isArray(data.files) ? data.files : [];
+            const [rootImages, subfolders] = await Promise.all([
+              listDriveApiFiles(
+                `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
+                apiKey
+              ),
+              listDriveApiFiles(
+                `'${folderId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+                apiKey
+              ),
+            ]);
+
+            if (rootImages !== null) {
+              files = rootImages.map((f) => ({ ...f, category: 'General' }));
+              if (subfolders && subfolders.length > 0) {
+                const subBatches = await Promise.all(
+                  subfolders.map(async (sub) => {
+                    const catName = cleanCategoryName(sub.name);
+                    const imgs = await listDriveApiFiles(
+                      `'${sub.id}' in parents and mimeType contains 'image/' and trashed = false`,
+                      apiKey
+                    );
+                    return (imgs ?? []).map((f) => ({ ...f, category: catName }));
+                  })
+                );
+                for (const batch of subBatches) files.push(...batch);
+              }
               source = 'google-drive-api';
             }
           }
 
           if (files === null) {
-            const htmlRes = await fetch(
-              `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`,
-              {
-                headers: {
-                  'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveSync/1.0)',
-                  Accept: 'text/html',
-                },
-              }
-            );
-            files = [];
-            if (htmlRes.ok) {
-              const html = await htmlRes.text();
-              const entryRegex = /id="entry-([^"]+)"[\s\S]*?flip-entry-title">([^<]+)</g;
-              let match: RegExpExecArray | null;
-              while ((match = entryRegex.exec(html)) !== null) {
-                const id = match[1].trim();
-                const rawName = decodeHtmlEntities(match[2].trim());
-                if (id && IMAGE_EXT_REGEX.test(rawName)) {
-                  files.push({ id, name: rawName, createdTime: '' });
-                }
-              }
+            const { images: rootImages, folders } = await parsePublicFolderEntries(folderId);
+            files = rootImages.map((img) => ({
+              id: img.id,
+              name: img.name,
+              category: 'General',
+              createdTime: '',
+            }));
+
+            if (folders.length > 0) {
+              const subBatches = await Promise.all(
+                folders.map(async (sub) => {
+                  const catName = cleanCategoryName(sub.name);
+                  const { images } = await parsePublicFolderEntries(sub.id);
+                  return images.map((img) => ({
+                    id: img.id,
+                    name: img.name,
+                    category: catName,
+                    createdTime: '',
+                  }));
+                })
+              );
+              for (const batch of subBatches) files.push(...batch);
             }
           }
 
           const photos = files.map((file) => ({
             id: file.id,
             name: cleanFileName(file.name),
+            category: file.category || 'General',
             url: `/.netlify/functions/drive-image?id=${encodeURIComponent(file.id)}`,
             fallbackUrl: file.thumbnailLink
               ? file.thumbnailLink.replace(/=s\d+[^&]*/i, '=s1200')

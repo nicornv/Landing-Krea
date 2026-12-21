@@ -153,3 +153,93 @@ export function buildStrictAlternatingRow<T extends { tone: PhotoTone }>(
 
   return row;
 }
+
+/**
+ * Interleaves items across categories in round-robin order (1 per category per round)
+ * so similar items from the same category are never clustered consecutively.
+ */
+export function interleaveByCategoryRoundRobin<T extends { category?: string }>(items: T[]): T[] {
+  if (items.length <= 2) return items;
+
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const key = (item.category || 'general').trim().toLowerCase();
+    const bucket = groups.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      groups.set(key, [item]);
+    }
+  }
+
+  const buckets = Array.from(groups.values());
+  const result: T[] = [];
+  let remaining = items.length;
+
+  while (remaining > 0) {
+    for (const bucket of buckets) {
+      if (bucket.length > 0) {
+        result.push(bucket.shift()!);
+        remaining--;
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Builds a fixed-length row that BOTH strictly alternates white/orange backdrops
+ * AND interleaves categories round-robin to prevent consecutive same-category items.
+ */
+export function buildVariedAlternatingRow<T extends { tone: PhotoTone; category?: string }>(
+  items: T[],
+  count: number,
+  startWith: PhotoTone = 'white',
+  offset = 0
+): T[] {
+  if (items.length === 0 || count <= 0) return [];
+
+  const whites = interleaveByCategoryRoundRobin(items.filter((item) => item.tone === 'white'));
+  const oranges = interleaveByCategoryRoundRobin(items.filter((item) => item.tone === 'orange'));
+
+  if (whites.length === 0 || oranges.length === 0) {
+    const varied = interleaveByCategoryRoundRobin(items);
+    return Array.from({ length: count }, (_, i) => varied[(i + offset) % varied.length]);
+  }
+
+  const row: T[] = [];
+  let wIdx = offset % whites.length;
+  let oIdx = offset % oranges.length;
+
+  const pickNext = (pool: T[], startIdx: number, prevCategory: string | null): { item: T; nextIdx: number } => {
+    // Prefer an item whose category differs from the previous card when available
+    const maxLookahead = Math.min(pool.length, 4);
+    for (let step = 0; step < maxLookahead; step++) {
+      const candidate = pool[(startIdx + step) % pool.length];
+      const cat = (candidate.category || 'general').trim().toLowerCase();
+      if (!prevCategory || cat !== prevCategory) {
+        return { item: candidate, nextIdx: startIdx + step + 1 };
+      }
+    }
+    return { item: pool[startIdx % pool.length], nextIdx: startIdx + 1 };
+  };
+
+  for (let i = 0; i < count; i++) {
+    const wantWhite = startWith === 'white' ? i % 2 === 0 : i % 2 === 1;
+    const prevCat =
+      row.length > 0 ? (row[row.length - 1].category || 'general').trim().toLowerCase() : null;
+
+    if (wantWhite) {
+      const picked = pickNext(whites, wIdx, prevCat);
+      row.push(picked.item);
+      wIdx = picked.nextIdx;
+    } else {
+      const picked = pickNext(oranges, oIdx, prevCat);
+      row.push(picked.item);
+      oIdx = picked.nextIdx;
+    }
+  }
+
+  return row;
+}

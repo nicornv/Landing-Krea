@@ -8,7 +8,7 @@ import {
 import { PRODUCTOS } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
 import { handleDriveImageError } from '../lib/driveImageFallback';
-import { buildStrictAlternatingRow, type PhotoTone } from '../lib/photoTone';
+import { buildVariedAlternatingRow, type PhotoTone } from '../lib/photoTone';
 
 interface StockPhoto {
   id: string;
@@ -16,35 +16,15 @@ interface StockPhoto {
   fallbackUrl?: string;
   alt: string;
   tone: PhotoTone;
+  category: string;
 }
-
-interface WallPhoto extends StockPhoto {
-  widthClass: string;
-}
-
-const ROW_1_WIDTHS = [
-  'w-[220px] sm:w-[360px] lg:w-[410px]',
-  'w-[200px] sm:w-[300px] lg:w-[330px]',
-  'w-[210px] sm:w-[320px] lg:w-[350px]',
-  'w-[220px] sm:w-[340px] lg:w-[380px]',
-  'w-[210px] sm:w-[330px] lg:w-[360px]',
-  'w-[205px] sm:w-[310px] lg:w-[340px]',
-];
-
-const ROW_2_WIDTHS = [
-  'w-[210px] sm:w-[320px] lg:w-[350px]',
-  'w-[230px] sm:w-[390px] lg:w-[440px]',
-  'w-[210px] sm:w-[330px] lg:w-[360px]',
-  'w-[200px] sm:w-[310px] lg:w-[340px]',
-  'w-[220px] sm:w-[350px] lg:w-[390px]',
-  'w-[205px] sm:w-[320px] lg:w-[350px]',
-];
 
 const LOCAL_STOCK_PHOTOS: StockPhoto[] = PRODUCTOS.filter((p) => Boolean(p.imagen)).map((p) => ({
   id: `local-${p.id}`,
   image: p.imagen,
   alt: p.nombre,
   tone: p.tone ?? 'white',
+  category: p.categoria || 'General',
 }));
 
 export function GalleryWall() {
@@ -59,32 +39,31 @@ export function GalleryWall() {
       fallbackUrl: photo.fallbackUrl,
       alt: photo.name,
       tone: photo.tone,
+      category: photo.category || 'General',
     }));
 
-    // Live Google Drive stock photos first, complemented by local stock photos
+    // Always combine live Google Drive stock photos + local stock photos (never replace local)
     const combinedStock = [...driveStock, ...LOCAL_STOCK_PHOTOS];
 
-    // Even length (>= 6) guarantees unbroken white <-> orange alternation at every seam
-    const rowCount = Math.max(6, Math.ceil(combinedStock.length / 2) * 2);
+    // Even length (>= 8) guarantees unbroken white <-> orange alternation & rich variety across rows
+    const rowCount = Math.max(8, Math.ceil(combinedStock.length / 2) * 2);
 
-    const row1Photos = buildStrictAlternatingRow(combinedStock, rowCount, 'white', 0);
-    const row2Photos = buildStrictAlternatingRow(
+    const row1Photos = buildVariedAlternatingRow(combinedStock, rowCount, 'white', 0);
+    const row2Photos = buildVariedAlternatingRow(
       combinedStock,
       rowCount,
       'orange',
       Math.max(1, Math.floor(combinedStock.length / 2))
     );
 
-    const row1: WallPhoto[] = row1Photos.map((photo, idx) => ({
+    const row1 = row1Photos.map((photo, idx) => ({
       ...photo,
       id: `r1-${photo.id}-${idx}`,
-      widthClass: ROW_1_WIDTHS[idx % ROW_1_WIDTHS.length],
     }));
 
-    const row2: WallPhoto[] = row2Photos.map((photo, idx) => ({
+    const row2 = row2Photos.map((photo, idx) => ({
       ...photo,
       id: `r2-${photo.id}-${idx}`,
-      widthClass: ROW_2_WIDTHS[idx % ROW_2_WIDTHS.length],
     }));
 
     return { row1Items: row1, row2Items: row2 };
@@ -99,10 +78,10 @@ export function GalleryWall() {
   const row1X = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [16, -200]);
   const row2X = useTransform(scrollYProgress, [0, 1], prefersReduced ? [0, 0] : [-180, 30]);
 
-  const renderDesktopPhoto = (item: WallPhoto) => (
+  const renderDesktopPhoto = (item: StockPhoto) => (
     <div
       key={item.id}
-      className={`group shrink-0 ${item.widthClass} h-[240px] sm:h-[300px] lg:h-[330px] overflow-hidden rounded-xl ${
+      className={`group shrink-0 w-[250px] lg:w-[290px] aspect-square overflow-hidden rounded-xl ${
         item.tone === 'orange' ? 'bg-[#D8522E]' : 'bg-white'
       }`}
     >
@@ -122,10 +101,10 @@ export function GalleryWall() {
     </div>
   );
 
-  const renderMobilePhoto = (item: WallPhoto, keyPrefix: string, idx: number) => (
+  const renderMobilePhoto = (item: StockPhoto, keyPrefix: string, idx: number) => (
     <div
       key={`${keyPrefix}-${item.id}-${idx}`}
-      className={`shrink-0 ${item.widthClass} h-[196px] overflow-hidden rounded-xl ${
+      className={`shrink-0 w-[196px] aspect-square overflow-hidden rounded-xl ${
         item.tone === 'orange' ? 'bg-[#D8522E]' : 'bg-white'
       }`}
     >
@@ -151,7 +130,7 @@ export function GalleryWall() {
       ref={sectionRef}
       className="overflow-x-hidden bg-white pt-0 pb-20 sm:pb-28"
     >
-      {/* Mobile (< md): smooth GPU continuous opposite-direction infinite marquee */}
+      {/* Mobile (< md): smooth GPU continuous opposite-direction infinite marquee (1:1 square cards) */}
       <div className="flex flex-col gap-3.5 md:hidden">
         <div className="overflow-hidden">
           <div className="animate-gallery-marquee-left flex w-max items-stretch">
@@ -176,7 +155,7 @@ export function GalleryWall() {
         </div>
       </div>
 
-      {/* Desktop (>= md): scroll-linked opposite horizontal drift */}
+      {/* Desktop (>= md): scroll-linked opposite horizontal drift (1:1 square cards) */}
       <div className="hidden md:flex flex-col gap-5">
         <motion.div
           style={{ x: row1X }}

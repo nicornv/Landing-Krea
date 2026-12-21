@@ -4,13 +4,13 @@ import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { NEGOCIO, PRODUCTOS } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
 import { handleDriveImageError } from '../lib/driveImageFallback';
-import { buildStrictAlternatingRow, type PhotoTone } from '../lib/photoTone';
+import { buildVariedAlternatingRow, type PhotoTone } from '../lib/photoTone';
 import { EDITORIAL_EASE } from '../lib/utils';
 
 const ROTATING_WORDS = ['real.', 'preciso.', 'tangible.', 'físico.'];
 const WORD_SWAP_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const ORBIT_CARD_COUNT = 10;
-const BASE_ANGULAR_VELOCITY = 0.22; // rad/s (~28.5s full revolution)
+const BASE_ANGULAR_VELOCITY = 0.21; // rad/s (~30s full revolution)
 
 interface OrbitCardItem {
   id: string;
@@ -18,6 +18,7 @@ interface OrbitCardItem {
   fallbackUrl?: string;
   alt: string;
   tone: PhotoTone;
+  category: string;
 }
 
 const LOCAL_ORBIT_FALLBACK: OrbitCardItem[] = PRODUCTOS.filter((p) => Boolean(p.imagen)).map(
@@ -26,8 +27,36 @@ const LOCAL_ORBIT_FALLBACK: OrbitCardItem[] = PRODUCTOS.filter((p) => Boolean(p.
     image: p.imagen,
     alt: p.nombre,
     tone: (p.tone ?? 'white') as PhotoTone,
+    category: p.categoria || 'General',
   })
 );
+
+function HandDrawnUnderline({ prefersReduced }: { prefersReduced: boolean | null }) {
+  return (
+    <svg
+      viewBox="0 0 200 18"
+      preserveAspectRatio="none"
+      fill="none"
+      aria-hidden="true"
+      className="pointer-events-none absolute -bottom-[0.16em] left-[-2%] h-[0.26em] w-[104%] overflow-visible"
+    >
+      <motion.path
+        d="M 3 12.5 C 42 6.2, 108 4.4, 158 7.8 C 176 9.1, 189 10.6, 197 9.4"
+        stroke="#D8522E"
+        strokeWidth="3.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={prefersReduced ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0.7 }}
+        animate={{ pathLength: 1, opacity: 1 }}
+        exit={prefersReduced ? undefined : { opacity: 0 }}
+        transition={{
+          pathLength: { duration: 0.5, delay: 0.08, ease: WORD_SWAP_EASE },
+          opacity: { duration: 0.25, ease: 'easeOut' },
+        }}
+      />
+    </svg>
+  );
+}
 
 export function Hero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -42,8 +71,8 @@ export function Hero() {
   const [wordIndex, setWordIndex] = useState(0);
   const { photos: drivePhotos } = useDrivePhotos();
 
-  // Build 10 orbital cards: prioritize live Google Drive photos, complemented/backed by local stock photos
-  // Strictly alternate white <-> orange (#D8522E) backdrops around the ring
+  // Build 10 orbital cards: always combine live Google Drive + local stock photos,
+  // interleaved round-robin by category and strictly alternating white <-> orange (#D8522E)
   const orbitItems = useMemo<OrbitCardItem[]>(() => {
     const driveItems: OrbitCardItem[] = drivePhotos.map((photo) => ({
       id: `drive-${photo.id}`,
@@ -51,16 +80,12 @@ export function Hero() {
       fallbackUrl: photo.fallbackUrl,
       alt: photo.name,
       tone: photo.tone,
+      category: photo.category || 'General',
     }));
 
-    const pool =
-      driveItems.length >= ORBIT_CARD_COUNT
-        ? driveItems
-        : driveItems.length > 0
-          ? [...driveItems, ...LOCAL_ORBIT_FALLBACK]
-          : LOCAL_ORBIT_FALLBACK;
+    const pool = [...driveItems, ...LOCAL_ORBIT_FALLBACK];
 
-    return buildStrictAlternatingRow(pool, ORBIT_CARD_COUNT, 'white', 0).map((item, idx) => ({
+    return buildVariedAlternatingRow(pool, ORBIT_CARD_COUNT, 'white', 0).map((item, idx) => ({
       ...item,
       id: `orbit-${item.id}-${idx}`,
     }));
@@ -71,7 +96,7 @@ export function Hero() {
     if (prefersReduced) return;
     const interval = window.setInterval(() => {
       setWordIndex((prev) => (prev + 1) % ROTATING_WORDS.length);
-    }, 2600);
+    }, 2700);
     return () => window.clearInterval(interval);
   }, [prefersReduced]);
 
@@ -96,18 +121,18 @@ export function Hero() {
       const isMobile = width < 768;
       const isTablet = width >= 768 && width < 1024;
 
-      // Elliptical radii tailored so top arc floats behind headline & bottom arc sweeps cleanly below CTAs
+      // Expanded elliptical radii (+22-26% on desktop) for generous breathing room around headline & CTAs
       const rx = isMobile
-        ? Math.min(188, width * 0.495)
+        ? Math.min(194, width * 0.505)
         : isTablet
-          ? Math.min(360, width * 0.41)
-          : Math.min(540, width * 0.39);
+          ? Math.min(430, width * 0.455)
+          : Math.min(648, width * 0.455);
 
       const ry = isMobile
-        ? Math.min(292, height * 0.375)
+        ? Math.min(308, height * 0.39)
         : isTablet
-          ? Math.min(250, height * 0.3)
-          : Math.min(272, height * 0.315);
+          ? Math.min(305, height * 0.37)
+          : Math.min(338, height * 0.395);
 
       const total = orbitItems.length;
       if (total === 0) return;
@@ -132,13 +157,12 @@ export function Hero() {
         const blur = (1 - depth) * 2;
         const tiltDeg = cosT * (isMobile ? 4 : 6);
 
-        // Dynamic z-index: back arc stays behind central copy (z-20), front arc rises cleanly in front
-        // On mobile (< 768px), keep side/mid cards behind copy so text & CTAs are never overlapped
+        // Dynamic z-index: back arc stays behind central copy (z-20), front arc rises cleanly below CTAs
         let zIndex: number;
         if (isMobile) {
           zIndex = sinT > 0.62 ? Math.round(21 + depth * 6) : Math.round(4 + depth * 12);
         } else {
-          zIndex = sinT > 0.25 ? Math.round(21 + depth * 9) : Math.round(4 + depth * 14);
+          zIndex = sinT > 0.3 ? Math.round(21 + depth * 9) : Math.round(4 + depth * 14);
         }
 
         el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotate(${tiltDeg.toFixed(2)}deg)`;
@@ -165,7 +189,8 @@ export function Hero() {
 
       // Smoothly lerp speed when hovering over an orbital card
       speedRef.current += (targetSpeedRef.current - speedRef.current) * Math.min(1, dt * 5);
-      angleRef.current = (angleRef.current + BASE_ANGULAR_VELOCITY * speedRef.current * dt) % (Math.PI * 2);
+      angleRef.current =
+        (angleRef.current + BASE_ANGULAR_VELOCITY * speedRef.current * dt) % (Math.PI * 2);
 
       layoutCards(angleRef.current);
       rafId = requestAnimationFrame(tick);
@@ -220,7 +245,7 @@ export function Hero() {
                   targetSpeedRef.current = 1;
                 }}
                 style={{ willChange: 'transform, opacity, filter' }}
-                className={`pointer-events-auto absolute h-[62px] w-[62px] sm:h-[108px] sm:w-[108px] lg:h-[126px] lg:w-[126px] overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.14)] ${
+                className={`pointer-events-auto absolute h-[62px] w-[62px] sm:h-[104px] sm:w-[104px] lg:h-[122px] lg:w-[122px] overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.14)] ${
                   isOrange ? 'bg-[#D8522E]' : 'bg-white'
                 }`}
               >
@@ -244,8 +269,8 @@ export function Hero() {
           })}
         </div>
 
-        {/* Central Editorial Copy & CTAs */}
-        <div className="relative z-20 mx-auto flex max-w-[272px] sm:max-w-[540px] lg:max-w-[660px] flex-col items-center text-center">
+        {/* Central Editorial Copy & CTAs — generous clearance inside expanded orbit */}
+        <div className="relative z-20 mx-auto flex max-w-[272px] sm:max-w-[540px] lg:max-w-[650px] flex-col items-center px-2 py-4 text-center">
           <motion.h1
             initial={prefersReduced ? false : { opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -254,39 +279,34 @@ export function Hero() {
           >
             Impresión 3D para llevar tus{' '}
             <span className="font-medium">ideas</span> a lo{' '}
-            <span className="inline-grid align-baseline text-left">
-              {/* All candidate words occupy col-start-1 row-start-1 invisibly to lock exact width & prevent any layout shift */}
-              {ROTATING_WORDS.map((word) => (
-                <span
-                  key={`sizer-${word}`}
-                  aria-hidden="true"
-                  className="invisible col-start-1 row-start-1 whitespace-nowrap font-medium select-none pointer-events-none"
-                >
-                  {word}
-                </span>
-              ))}
-
+            <motion.span
+              layout
+              transition={{ duration: 0.4, ease: WORD_SWAP_EASE }}
+              className="relative inline-flex items-baseline align-baseline"
+            >
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span
                   key={ROTATING_WORDS[wordIndex]}
+                  layout
                   initial={
                     prefersReduced
                       ? false
-                      : { opacity: 0, filter: 'blur(8px)', y: 4 }
+                      : { opacity: 0, filter: 'blur(6px)', y: 6 }
                   }
                   animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
                   exit={
                     prefersReduced
                       ? undefined
-                      : { opacity: 0, filter: 'blur(8px)', y: -4 }
+                      : { opacity: 0, filter: 'blur(6px)', y: -6 }
                   }
-                  transition={{ duration: 0.45, ease: WORD_SWAP_EASE }}
-                  className="col-start-1 row-start-1 justify-self-start whitespace-nowrap font-medium text-krea-accent underline decoration-krea-accent/35 decoration-2 underline-offset-[7px]"
+                  transition={{ duration: 0.4, ease: WORD_SWAP_EASE }}
+                  className="relative inline-block whitespace-nowrap font-medium text-krea-accent"
                 >
                   {ROTATING_WORDS[wordIndex]}
+                  <HandDrawnUnderline prefersReduced={prefersReduced} />
                 </motion.span>
               </AnimatePresence>
-            </span>
+            </motion.span>
           </motion.h1>
 
           <motion.p
@@ -320,7 +340,7 @@ export function Hero() {
               href={NEGOCIO.link}
               target="_blank"
               rel="noopener noreferrer"
-              className="group inline-flex items-center justify-center gap-2 rounded-lg border border-krea-tinta/15 bg-white/90 px-5 sm:px-6 py-2.5 sm:py-3 text-[14px] sm:text-[14.5px] font-normal text-krea-tinta backdrop-blur-sm transition-colors duration-200 hover:border-krea-tinta/35 hover:bg-krea-light-surface"
+              className="group inline-flex items-center justify-center gap-2 rounded-lg border border-krea-tinta/15 bg-white/95 px-5 sm:px-6 py-2.5 sm:py-3 text-[14px] sm:text-[14.5px] font-normal text-krea-tinta backdrop-blur-sm transition-colors duration-200 hover:border-krea-tinta/35 hover:bg-krea-light-surface"
             >
               <span>Cotizar a medida</span>
               <ArrowUpRight

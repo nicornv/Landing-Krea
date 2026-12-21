@@ -4,6 +4,7 @@ import { detectImageTone, type PhotoTone } from '../lib/photoTone';
 export interface DrivePhoto {
   id: string;
   name: string;
+  category: string;
   url: string;
   fallbackUrl?: string;
   createdTime: string;
@@ -13,6 +14,7 @@ export interface DrivePhoto {
 interface RawDrivePhoto {
   id: string;
   name: string;
+  category?: string;
   url: string;
   fallbackUrl?: string;
   createdTime?: string;
@@ -64,6 +66,7 @@ async function fetchDrivePhotosFresh(): Promise<DrivePhoto[]> {
           return {
             id: item.id,
             name: item.name,
+            category: item.category?.trim() || 'General',
             url: item.url,
             fallbackUrl: item.fallbackUrl,
             createdTime: item.createdTime ?? '',
@@ -73,8 +76,8 @@ async function fetchDrivePhotosFresh(): Promise<DrivePhoto[]> {
       );
 
       // Only broadcast if list changed so we don't needlessly re-render carousels
-      const prevSig = latestPhotos.map((p) => `${p.id}:${p.tone}:${p.name}`).join('|');
-      const nextSig = enriched.map((p) => `${p.id}:${p.tone}:${p.name}`).join('|');
+      const prevSig = latestPhotos.map((p) => `${p.id}:${p.tone}:${p.name}:${p.category}`).join('|');
+      const nextSig = enriched.map((p) => `${p.id}:${p.tone}:${p.name}:${p.category}`).join('|');
       if (prevSig !== nextSig || latestPhotos.length === 0) {
         broadcast(enriched);
       }

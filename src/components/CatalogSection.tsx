@@ -7,26 +7,46 @@ import {
   type Product,
 } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
-import { interleaveByTone, type PhotoTone } from '../lib/photoTone';
+import {
+  interleaveByCategoryRoundRobin,
+  interleaveByTone,
+  type PhotoTone,
+} from '../lib/photoTone';
 import { cn, EDITORIAL_EASE } from '../lib/utils';
 import { CoverflowCarousel, type CoverflowSlide } from './ui/coverflow-carousel';
 
-interface CatalogSectionProps {
-  onSelectProduct: (product: Product) => void;
+function normalizeKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 }
 
-function inferDriveCategory(name: string): string {
-  const lower = name.toLowerCase();
-  if (lower.includes('maqueta') || lower.includes('volumetr')) return 'maquetas';
+function mapDriveCategory(folderCategory: string, fileName: string): { key: string; label?: string } {
+  const normFolder = normalizeKey(folderCategory);
+
+  if (normFolder && normFolder !== 'general') {
+    if (normFolder.includes('maqueta')) return { key: 'maquetas' };
+    if (normFolder.includes('navid') || normFolder.includes('fiesta')) return { key: 'especial navidad' };
+    if (normFolder.includes('funcional') || normFolder.includes('accesorio')) return { key: 'funcionales y accesorios' };
+    if (normFolder.includes('decora') || normFolder.includes('diseno')) return { key: 'decoración y diseño' };
+    if (normFolder.includes('arquitect')) return { key: 'elementos arquitectónicos' };
+    if (normFolder.includes('medida') || normFolder.includes('prototipo')) return { key: 'prototipos a medida' };
+    // Preserve custom Google Drive subfolder name as its own clean filterable category
+    return { key: normFolder, label: folderCategory.trim() };
+  }
+
+  const lower = normalizeKey(fileName);
+  if (lower.includes('maqueta') || lower.includes('volumetr')) return { key: 'maquetas' };
   if (
     lower.includes('navid') ||
     lower.includes('snoopy') ||
     lower.includes('grinch') ||
     lower.includes('gnomo') ||
-    lower.includes('árbol') ||
     lower.includes('arbol')
   ) {
-    return 'especial navidad';
+    return { key: 'especial navidad' };
   }
   if (
     lower.includes('soporte') ||
@@ -34,19 +54,17 @@ function inferDriveCategory(name: string): string {
     lower.includes('joystick') ||
     lower.includes('auricular')
   ) {
-    return 'funcionales y accesorios';
+    return { key: 'funcionales y accesorios' };
   }
   if (
     lower.includes('maceta') ||
-    lower.includes('lámpara') ||
     lower.includes('lampara') ||
-    lower.includes('jarrón') ||
     lower.includes('jarron')
   ) {
-    return 'decoración y diseño';
+    return { key: 'decoración y diseño' };
   }
-  if (lower.includes('celos') || lower.includes('moldura')) return 'elementos arquitectónicos';
-  return 'prototipos a medida';
+  if (lower.includes('celos') || lower.includes('moldura')) return { key: 'elementos arquitectónicos' };
+  return { key: 'prototipos a medida' };
 }
 
 function MinimalGeometryFallback({ isOrange }: { isOrange: boolean }) {
@@ -85,38 +103,55 @@ function MinimalGeometryFallback({ isOrange }: { isOrange: boolean }) {
   );
 }
 
-export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
+export function CatalogSection() {
   const [activeCategory, setActiveCategory] = useState<string>('todo');
   const { photos: drivePhotos } = useDrivePhotos();
   const prefersReduced = useReducedMotion();
 
-  // Combine live Google Drive stock photos + local studio stock photos, strictly alternating white <-> orange
-  const allProducts = useMemo<Product[]>(() => {
-    const driveProducts: Product[] = drivePhotos.map((photo) => ({
-      id: `drive-${photo.id}`,
-      nombre: photo.name,
-      categoria: inferDriveCategory(photo.name),
-      material: 'PLA',
-      medidas: 'A medida',
-      descripcion:
-        'Pieza del stock de KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
-      imagen: photo.url,
-      fallbackImagen: photo.fallbackUrl,
-      tone: photo.tone,
-      destacado: true,
-    }));
+  // Combine live Google Drive stock photos + local studio stock photos,
+  // preserving Drive subfolder categories and round-robin variety
+  const { allProducts, categoryTabs, categoryLabels } = useMemo(() => {
+    const customLabels: Record<string, string> = { ...CATEGORIA_LABELS };
+    const extraKeys: string[] = [];
+
+    const driveProducts: Product[] = drivePhotos.map((photo) => {
+      const mapped = mapDriveCategory(photo.category, photo.name);
+      if (mapped.label && !customLabels[mapped.key]) {
+        customLabels[mapped.key] = mapped.label;
+        extraKeys.push(mapped.key);
+      }
+      return {
+        id: `drive-${photo.id}`,
+        nombre: photo.name,
+        categoria: mapped.key,
+        material: 'PLA',
+        medidas: 'A medida',
+        descripcion:
+          'Pieza del stock de KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
+        imagen: photo.url,
+        fallbackImagen: photo.fallbackUrl,
+        tone: photo.tone,
+        destacado: true,
+      };
+    });
 
     const photographed = [...driveProducts, ...PRODUCTOS.filter((p) => Boolean(p.imagen))].map(
       (p) => ({
         ...p,
         tone: (p.tone ?? 'white') as PhotoTone,
+        category: p.categoria,
       })
     );
 
-    const interleavedPhotos = interleaveByTone(photographed, 'white');
+    const roundRobinVaried = interleaveByCategoryRoundRobin(photographed);
+    const interleavedPhotos = interleaveByTone(roundRobinVaried, 'white');
     const withoutPhoto = PRODUCTOS.filter((p) => !p.imagen);
 
-    return [...interleavedPhotos, ...withoutPhoto];
+    return {
+      allProducts: [...interleavedPhotos, ...withoutPhoto],
+      categoryTabs: [...CATEGORIAS, ...extraKeys],
+      categoryLabels: customLabels,
+    };
   }, [drivePhotos]);
 
   // Prioritize real photographed items; only fall back to non-photo items if a filtered category has 0 photos yet
@@ -128,10 +163,16 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
 
     const photographed = inCategory
       .filter((p) => Boolean(p.imagen))
-      .map((p) => ({ ...p, tone: (p.tone ?? 'white') as PhotoTone }));
+      .map((p) => ({
+        ...p,
+        tone: (p.tone ?? 'white') as PhotoTone,
+        category: p.categoria,
+      }));
 
     if (photographed.length > 0) {
-      return interleaveByTone(photographed, 'white');
+      const varied =
+        activeCategory === 'todo' ? interleaveByCategoryRoundRobin(photographed) : photographed;
+      return interleaveByTone(varied, 'white');
     }
 
     return inCategory;
@@ -141,7 +182,7 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
     return filteredProducts.map((product) => ({
       id: product.id,
       title: product.nombre,
-      subtitle: `${product.material} · ${CATEGORIA_LABELS[product.categoria] ?? product.categoria}`,
+      subtitle: `${product.material} · ${categoryLabels[product.categoria] ?? product.categoria}`,
       image: product.imagen || undefined,
       fallbackImage: product.fallbackImagen,
       alt: product.nombre,
@@ -149,14 +190,7 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
         ? undefined
         : (isOrange) => <MinimalGeometryFallback isOrange={isOrange} />,
     }));
-  }, [filteredProducts]);
-
-  const handleSelectActive = (_slide: CoverflowSlide, index: number) => {
-    const product = filteredProducts[index];
-    if (product) {
-      onSelectProduct(product);
-    }
-  };
+  }, [filteredProducts, categoryLabels]);
 
   return (
     <section
@@ -180,7 +214,7 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
             aria-label="Categorías de catálogo"
             className="mobile-touch-scroll no-scrollbar flex items-center gap-1 overflow-x-auto pb-1"
           >
-            {CATEGORIAS.map((cat) => {
+            {categoryTabs.map((cat) => {
               const isActive = activeCategory === cat;
               return (
                 <button
@@ -201,7 +235,7 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
                       className="absolute inset-0 rounded-lg bg-krea-accent"
                     />
                   )}
-                  <span className="relative z-10">{CATEGORIA_LABELS[cat] ?? cat}</span>
+                  <span className="relative z-10">{categoryLabels[cat] ?? cat}</span>
                 </button>
               );
             })}
@@ -209,7 +243,7 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
         </div>
       </div>
 
-      {/* 3D Perspective Coverflow Carousel */}
+      {/* 3D Perspective Coverflow Carousel (purely visual/navigable, no click modals) */}
       <div className="mt-6 sm:mt-8">
         <CoverflowCarousel
           slides={slides}
@@ -217,12 +251,11 @@ export function CatalogSection({ onSelectProduct }: CatalogSectionProps) {
           rotate={38}
           depth={0.55}
           perspective={3.2}
-          loop={slides.length > 3}
+          loop={slides.length > 1}
           autoPlayMs={3800}
           showCaption={true}
           showNavigation={false}
           showPagination={false}
-          onSelectActive={handleSelectActive}
         />
       </div>
     </section>
