@@ -2,152 +2,28 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, ArrowUpRight, Box, RotateCcw, Upload, X } from 'lucide-react';
 import * as THREE from 'three';
-import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
-import { unzipSync } from 'fflate';
 import { buildInquiryUrl } from '../data/kreaData';
+import {
+  computeFitCameraDistance,
+  disposeObjectGeometries,
+  parse3MFToModel,
+  parseSTLToModel,
+  type LoadedPart,
+} from '../lib/modelLoader3D';
 import { cn, EDITORIAL_EASE } from '../lib/utils';
 import { FilamentColorPicker, KREA_DEFAULT_HEX } from './FilamentColorPicker';
 
 type MaterialType = 'PLA' | 'PETG';
 
+interface PlateSummary {
+  id: string;
+  label: string;
+}
+
 const MATERIAL_FINISH: Record<MaterialType, { roughness: number; metalness: number }> = {
   PLA: { roughness: 0.76, metalness: 0.05 },
   PETG: { roughness: 0.3, metalness: 0.16 },
 };
-
-/** Parse binary or ASCII .STL into THREE.Group */
-function parseSTLToGroup(buffer: ArrayBuffer, material: THREE.Material): THREE.Group {
-  const view = new DataView(buffer);
-  let isBinary = false;
-  if (buffer.byteLength >= 84) {
-    const triCount = view.getUint32(80, true);
-    if (84 + triCount * 50 === buffer.byteLength) isBinary = true;
-  }
-
-  const geometry = new THREE.BufferGeometry();
-
-  if (isBinary) {
-    const triCount = view.getUint32(80, true);
-    const positions = new Float32Array(triCount * 9);
-    let offset = 84;
-    for (let i = 0; i < triCount; i++) {
-      offset += 12;
-      for (let v = 0; v < 3; v++) {
-        const base = i * 9 + v * 3;
-        positions[base] = view.getFloat32(offset, true);
-        positions[base + 1] = view.getFloat32(offset + 4, true);
-        positions[base + 2] = view.getFloat32(offset + 8, true);
-        offset += 12;
-      }
-      offset += 2;
-    }
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  } else {
-    const text = new TextDecoder().decode(buffer);
-    const verts: number[] = [];
-    const regex =
-      /vertex\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s+([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(text)) !== null) {
-      verts.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
-    }
-    if (verts.length < 9) throw new Error('Archivo STL inválido o vacío');
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-  }
-
-  geometry.computeVertexNormals();
-  const group = new THREE.Group();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return group;
-}
-
-/** Fallback lightweight XML parser if a minimal .3mf archive lacks full OPC _rels */
-function parseMinimal3MFToGroup(buffer: ArrayBuffer, material: THREE.Material): THREE.Group {
-  const files = unzipSync(new Uint8Array(buffer));
-  const modelKey = Object.keys(files).find((k) => k.toLowerCase().endsWith('.model'));
-  if (!modelKey) throw new Error('No se encontró geometría .model dentro del archivo .3MF');
-
-  const xmlText = new TextDecoder().decode(files[modelKey]);
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xmlText, 'application/xml');
-  const meshNodes = Array.from(doc.getElementsByTagName('mesh'));
-  if (meshNodes.length === 0) throw new Error('El archivo .3MF no contiene mallas 3D');
-
-  const positions: number[] = [];
-  for (const meshEl of meshNodes) {
-    const vertexEls = Array.from(meshEl.getElementsByTagName('vertex'));
-    const verts: [number, number, number][] = vertexEls.map((v) => [
-      parseFloat(v.getAttribute('x') || '0'),
-      parseFloat(v.getAttribute('y') || '0'),
-      parseFloat(v.getAttribute('z') || '0'),
-    ]);
-    const triEls = Array.from(meshEl.getElementsByTagName('triangle'));
-    for (const tri of triEls) {
-      const v1 = verts[parseInt(tri.getAttribute('v1') || '0', 10)];
-      const v2 = verts[parseInt(tri.getAttribute('v2') || '0', 10)];
-      const v3 = verts[parseInt(tri.getAttribute('v3') || '0', 10)];
-      if (v1 && v2 && v3) {
-        positions.push(v1[0], v1[1], v1[2], v2[0], v2[1], v2[2], v3[0], v3[1], v3[2]);
-      }
-    }
-  }
-
-  if (positions.length < 9) throw new Error('El archivo .3MF no contiene triángulos válidos');
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  const group = new THREE.Group();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return group;
-}
-
-/** Parse .3MF using official ThreeMFLoader (with minimal-3MF fallback), Z-up to Y-up */
-function parse3MFToGroup(buffer: ArrayBuffer, material: THREE.Material): THREE.Group {
-  let loadedGroup: THREE.Group;
-
-  try {
-    const loader = new ThreeMFLoader();
-    loadedGroup = loader.parse(buffer);
-
-    let meshCount = 0;
-    loadedGroup.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        if (mesh.geometry) {
-          if (!mesh.geometry.attributes.normal) {
-            mesh.geometry.computeVertexNormals();
-          }
-          // Strip vertex colors if present so live filament color picker applies cleanly
-          if (mesh.geometry.attributes.color) {
-            mesh.geometry.deleteAttribute('color');
-          }
-        }
-        mesh.material = material;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        meshCount++;
-      }
-    });
-
-    if (meshCount === 0) {
-      loadedGroup = parseMinimal3MFToGroup(buffer, material);
-    }
-  } catch {
-    loadedGroup = parseMinimal3MFToGroup(buffer, material);
-  }
-
-  // Convert CAD/3MF Z-up convention to Three.js Y-up
-  loadedGroup.rotation.x = -Math.PI / 2;
-  loadedGroup.updateMatrixWorld(true);
-  return loadedGroup;
-}
 
 /** Exact extruded 3D KREA wordmark geometry from CATALOGO-KREA (reversed k, r, e, Λ) */
 function buildKreaLogo3D(material: THREE.MeshStandardMaterial): THREE.Group {
@@ -238,19 +114,12 @@ function buildKreaLogo3D(material: THREE.MeshStandardMaterial): THREE.Group {
   return logoGroup;
 }
 
-function disposeObjectGeometries(obj: THREE.Object3D) {
-  obj.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      const mesh = child as THREE.Mesh;
-      mesh.geometry?.dispose();
-    }
-  });
-}
-
 export function Prototype3DSection() {
   const [material, setMaterial] = useState<MaterialType>('PLA');
   const [filamentHex, setFilamentHex] = useState<string>(KREA_DEFAULT_HEX);
   const [uploadedFileName, setUploadedFileName] = useState<string>('');
+  const [plates, setPlates] = useState<PlateSummary[]>([]);
+  const [activePlateIndex, setActivePlateIndex] = useState<number | null>(null); // null = Todas
   const [fileError, setFileError] = useState<string>('');
   const [isDragOver, setIsDragOver] = useState(false);
 
@@ -265,12 +134,14 @@ export function Prototype3DSection() {
   });
 
   const sceneApiRef = useRef<{
-    loadBuffer: ((buf: ArrayBuffer, ext: 'stl' | '3mf') => void) | null;
+    loadBuffer: ((buf: ArrayBuffer, ext: 'stl' | '3mf') => PlateSummary[]) | null;
+    selectPlate: ((index: number | null) => void) | null;
     resetToLogo: (() => void) | null;
     centerView: (() => void) | null;
     applyColorImmediate: ((hex: string) => void) | null;
   }>({
     loadBuffer: null,
+    selectPlate: null,
     resetToLogo: null,
     centerView: null,
     applyColorImmediate: null,
@@ -307,7 +178,7 @@ export function Prototype3DSection() {
 
     const wInit = host.clientWidth || 560;
     const hInit = host.clientHeight || 420;
-    const getIdealDist = (w: number, h: number) => {
+    const getLogoDist = (w: number, h: number) => {
       const aspect = w / Math.max(1, h);
       return aspect < 1.25 ? Math.min(8.2, 6.9 / Math.max(0.82, aspect)) : 4.8;
     };
@@ -315,9 +186,9 @@ export function Prototype3DSection() {
     const scene = new THREE.Scene();
     const pivot = new THREE.Vector3(0, 0.45, 0);
     const baseCamDir = new THREE.Vector3(0.62, 0.72, 4.8).normalize();
-    let distInicial = getIdealDist(wInit, hInit);
-    let camDist = distInicial;
-    let targetCamDist = distInicial;
+    let defaultDist = getLogoDist(wInit, hInit);
+    let camDist = defaultDist;
+    let targetCamDist = defaultDist;
 
     const camera = new THREE.PerspectiveCamera(35, wInit / hInit, 0.1, 100);
     camera.position.copy(pivot).addScaledVector(baseCamDir, camDist);
@@ -410,57 +281,102 @@ export function Prototype3DSection() {
     const initialQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, 0.22, 0));
     group.quaternion.copy(initialQuat);
 
-    let customModelWrapper: THREE.Group | null = null;
+    let customModelRoot: THREE.Group | null = null;
+    let loadedParts: LoadedPart[] = [];
+    let currentPlateIndex: number | null = null;
+    const targetModelOffset = new THREE.Vector3(0, 0, 0);
     let centering = false;
+
+    const fitCameraToVisibleModel = (animateCenter = true) => {
+      if (!customModelRoot || loadedParts.length === 0) {
+        defaultDist = getLogoDist(host.clientWidth || wInit, host.clientHeight || hInit);
+        targetCamDist = defaultDist;
+        targetModelOffset.set(0, 0, 0);
+        if (animateCenter) centering = true;
+        return;
+      }
+
+      // Compute bounding box of currently visible part(s) in root-local coordinates
+      const savedPos = customModelRoot.position.clone();
+      const savedQuat = group.quaternion.clone();
+      customModelRoot.position.set(0, 0, 0);
+      group.quaternion.identity();
+      group.updateMatrixWorld(true);
+
+      const visibleBox = new THREE.Box3();
+      loadedParts.forEach((part, idx) => {
+        const shouldShow = currentPlateIndex === null || currentPlateIndex === idx;
+        part.group.visible = shouldShow;
+        if (shouldShow) {
+          visibleBox.expandByObject(part.group);
+        }
+      });
+
+      const localCenter = new THREE.Vector3();
+      if (!visibleBox.isEmpty()) {
+        visibleBox.getCenter(localCenter);
+        // Convert world center back to group-local offset (group is at pivot)
+        localCenter.sub(pivot);
+      }
+
+      // Restore current transform and set smooth lerp targets
+      customModelRoot.position.copy(savedPos);
+      group.quaternion.copy(savedQuat);
+      group.updateMatrixWorld(true);
+
+      targetModelOffset.copy(localCenter).negate();
+      defaultDist = visibleBox.isEmpty()
+        ? getLogoDist(host.clientWidth || wInit, host.clientHeight || hInit)
+        : computeFitCameraDistance(visibleBox, camera, 1.45);
+      targetCamDist = defaultDist;
+      if (animateCenter) centering = true;
+    };
 
     sceneApiRef.current.applyColorImmediate = (hex: string) => {
       pieceMat.color.set(hex);
     };
 
     sceneApiRef.current.loadBuffer = (buffer: ArrayBuffer, ext: 'stl' | '3mf') => {
-      const parsedGroup =
-        ext === '3mf' ? parse3MFToGroup(buffer, pieceMat) : parseSTLToGroup(buffer, pieceMat);
+      const result =
+        ext === '3mf'
+          ? parse3MFToModel(buffer, pieceMat)
+          : parseSTLToModel(buffer, pieceMat);
 
-      // Compute full bounding box, center to origin, and fit cleanly to viewport scale
-      const box = new THREE.Box3().setFromObject(parsedGroup);
-      if (box.isEmpty()) {
-        disposeObjectGeometries(parsedGroup);
-        throw new Error('El modelo 3D no contiene geometría visible.');
-      }
-
-      const center = new THREE.Vector3();
-      const size = new THREE.Vector3();
-      box.getCenter(center);
-      box.getSize(size);
-      const maxDim = Math.max(size.x, size.y, size.z) || 1;
-      const normalizedScale = 2.25 / maxDim;
-
-      const wrapper = new THREE.Group();
-      parsedGroup.position.sub(center);
-      wrapper.add(parsedGroup);
-      wrapper.scale.setScalar(normalizedScale);
-
-      if (customModelWrapper) {
-        group.remove(customModelWrapper);
-        disposeObjectGeometries(customModelWrapper);
+      if (customModelRoot) {
+        group.remove(customModelRoot);
+        disposeObjectGeometries(customModelRoot);
       }
       kreaLogoMesh.visible = false;
 
-      customModelWrapper = wrapper;
-      group.add(customModelWrapper);
-      centering = true;
-      targetCamDist = distInicial;
+      customModelRoot = result.root;
+      loadedParts = result.parts;
+      currentPlateIndex = null;
+      customModelRoot.position.set(0, 0, 0);
+      targetModelOffset.set(0, 0, 0);
+      group.add(customModelRoot);
+
+      fitCameraToVisibleModel(true);
+
+      return loadedParts.map((p) => ({ id: p.id, label: p.label }));
+    };
+
+    sceneApiRef.current.selectPlate = (index: number | null) => {
+      if (!customModelRoot || loadedParts.length === 0) return;
+      currentPlateIndex = index;
+      fitCameraToVisibleModel(true);
     };
 
     sceneApiRef.current.resetToLogo = () => {
-      if (customModelWrapper) {
-        group.remove(customModelWrapper);
-        disposeObjectGeometries(customModelWrapper);
-        customModelWrapper = null;
+      if (customModelRoot) {
+        group.remove(customModelRoot);
+        disposeObjectGeometries(customModelRoot);
+        customModelRoot = null;
       }
+      loadedParts = [];
+      currentPlateIndex = null;
+      targetModelOffset.set(0, 0, 0);
       kreaLogoMesh.visible = true;
-      centering = true;
-      targetCamDist = distInicial;
+      fitCameraToVisibleModel(true);
     };
 
     // Trackball 360° with quaternions + smooth inertia + wheel/pinch zoom
@@ -486,8 +402,7 @@ export function Prototype3DSection() {
     sceneApiRef.current.centerView = () => {
       velX = 0;
       velY = 0;
-      targetCamDist = distInicial;
-      centering = true;
+      fitCameraToVisibleModel(true);
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -522,8 +437,8 @@ export function Prototype3DSection() {
         const dist = pinchDistance();
         if (prevPinchDist > 0) {
           targetCamDist = Math.max(
-            2.3,
-            Math.min(8.5, targetCamDist + (prevPinchDist - dist) * 0.015)
+            2.1,
+            Math.min(10.5, targetCamDist + (prevPinchDist - dist) * 0.015)
           );
         }
         prevPinchDist = dist;
@@ -538,7 +453,7 @@ export function Prototype3DSection() {
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       centering = false;
-      targetCamDist = Math.max(2.3, Math.min(8.5, targetCamDist + e.deltaY * 0.0032));
+      targetCamDist = Math.max(2.1, Math.min(10.5, targetCamDist + e.deltaY * 0.0032));
     };
 
     host.addEventListener('pointerdown', onPointerDown);
@@ -551,11 +466,10 @@ export function Prototype3DSection() {
       const w = host.clientWidth;
       const h = host.clientHeight;
       if (!w || !h) return;
-      distInicial = getIdealDist(w, h);
-      targetCamDist = Math.max(targetCamDist, distInicial);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      fitCameraToVisibleModel(false);
     };
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
@@ -587,6 +501,10 @@ export function Prototype3DSection() {
         }
       }
 
+      if (customModelRoot) {
+        customModelRoot.position.lerp(targetModelOffset, 0.14);
+      }
+
       camDist += (targetCamDist - camDist) * 0.14;
       camera.position.copy(pivot).addScaledVector(baseCamDir, camDist);
       camera.lookAt(pivot);
@@ -608,12 +526,13 @@ export function Prototype3DSection() {
       host.removeEventListener('wheel', onWheel);
       sceneApiRef.current = {
         loadBuffer: null,
+        selectPlate: null,
         resetToLogo: null,
         centerView: null,
         applyColorImmediate: null,
       };
-      if (customModelWrapper) {
-        disposeObjectGeometries(customModelWrapper);
+      if (customModelRoot) {
+        disposeObjectGeometries(customModelRoot);
       }
       disposeObjectGeometries(kreaLogoMesh);
       pieceMat.dispose();
@@ -640,8 +559,10 @@ export function Prototype3DSection() {
     reader.onload = () => {
       try {
         const buf = reader.result as ArrayBuffer;
-        sceneApiRef.current.loadBuffer?.(buf, is3mf ? '3mf' : 'stl');
+        const loadedPlates = sceneApiRef.current.loadBuffer?.(buf, is3mf ? '3mf' : 'stl') ?? [];
         setUploadedFileName(file.name);
+        setPlates(loadedPlates);
+        setActivePlateIndex(null);
       } catch {
         setFileError(
           'No pudimos leer ese archivo 3D. Verificá que sea un .STL o .3MF válido y sin daños.'
@@ -654,11 +575,20 @@ export function Prototype3DSection() {
     reader.readAsArrayBuffer(file);
   }, []);
 
+  const handleSelectPlate = (idx: number | null) => {
+    setActivePlateIndex(idx);
+    sceneApiRef.current.selectPlate?.(idx);
+  };
+
   const handleResetFile = () => {
     sceneApiRef.current.resetToLogo?.();
     setUploadedFileName('');
+    setPlates([]);
+    setActivePlateIndex(null);
     setFileError('');
   };
+
+  const showPlateSelector = plates.length >= 2;
 
   const inquiryHref = buildInquiryUrl(
     `Hola! Quiero consultar por un presupuesto para una impresión 3D a medida — Material: ${material}, Color: ${filamentHex}${uploadedFileName ? `, Archivo: ${uploadedFileName}` : ''}.`
@@ -674,7 +604,7 @@ export function Prototype3DSection() {
           transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
           className="mb-10 max-w-[640px]"
         >
-          <h2 className="font-display text-[clamp(2rem,4.2vw,3.35rem)] font-light leading-[1.08] tracking-[-0.035em] text-krea-tinta">
+          <h2 className="font-display text-[clamp(2rem,4.2vw,3.35rem)] font-light leading-[1.08] tracking-[-0.04em] text-krea-tinta">
             Probá tu pieza en <span className="font-medium">tiempo real</span>
           </h2>
           <p className="mt-3 text-[15.5px] font-light leading-[1.6] text-krea-suave">
@@ -693,13 +623,13 @@ export function Prototype3DSection() {
         >
           {/* Minimal studio window top bar */}
           <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#161618] px-4 py-3 sm:px-5">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5" aria-hidden="true">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex shrink-0 items-center gap-1.5" aria-hidden="true">
                 <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                 <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
                 <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
               </div>
-              <span className="text-[12.5px] font-light text-white/60">
+              <span className="truncate text-[12.5px] font-light text-white/60">
                 {uploadedFileName ? uploadedFileName : 'krea-logo.3d'}
               </span>
             </div>
@@ -707,7 +637,7 @@ export function Prototype3DSection() {
             <button
               type="button"
               onClick={() => sceneApiRef.current.centerView?.()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-light text-white/80 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-[12px] font-light text-white/80 transition-colors hover:border-white/25 hover:bg-white/10 hover:text-white"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Centrar</span>
@@ -739,14 +669,67 @@ export function Prototype3DSection() {
                 className="h-full w-full cursor-grab active:cursor-grabbing touch-pan-y md:touch-none"
               />
 
-              <div className="pointer-events-none absolute bottom-4 left-4 text-[12px] font-light text-white/45">
+              {/* Viewport hint (moves neatly to top-left when multi-plate bar is shown so they never collide) */}
+              <div
+                className={cn(
+                  'pointer-events-none absolute left-4 text-[12px] font-light text-white/45',
+                  showPlateSelector ? 'top-3.5' : 'bottom-4'
+                )}
+              >
                 Arrastrá para girar 360° · Zoom con rueda
               </div>
 
-              {/* Minimal XYZ axis gizmo */}
+              {/* Minimalist Floating Plate Selector (ONLY visible when file has >= 2 plates/objects) */}
+              {showPlateSelector && (
+                <div
+                  role="tablist"
+                  aria-label="Selector de planchas 3D"
+                  className="mobile-touch-scroll no-scrollbar absolute bottom-3.5 left-1/2 z-20 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-0.5 sm:gap-1 overflow-x-auto rounded-full border border-white/12 bg-[#161618]/88 p-1 shadow-lg backdrop-blur-md"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activePlateIndex === null}
+                    onClick={() => handleSelectPlate(null)}
+                    className={cn(
+                      'shrink-0 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-[12px] transition-colors duration-150',
+                      activePlateIndex === null
+                        ? 'bg-krea-accent text-white font-normal'
+                        : 'text-white/65 font-light hover:text-white'
+                    )}
+                  >
+                    Todas
+                  </button>
+                  {plates.map((plate, idx) => {
+                    const isActive = activePlateIndex === idx;
+                    return (
+                      <button
+                        key={plate.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => handleSelectPlate(idx)}
+                        className={cn(
+                          'shrink-0 rounded-full px-2.5 sm:px-3 py-1 text-[11px] sm:text-[12px] transition-colors duration-150',
+                          isActive
+                            ? 'bg-krea-accent text-white font-normal'
+                            : 'text-white/65 font-light hover:text-white'
+                        )}
+                      >
+                        {plate.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Minimal XYZ axis gizmo (hidden on very narrow mobile when plate selector is shown) */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute bottom-3.5 right-4 flex h-10 w-10 items-center justify-center rounded-lg border border-white/[0.08] bg-black/45 backdrop-blur-sm"
+                className={cn(
+                  'pointer-events-none absolute bottom-3.5 right-4 h-10 w-10 items-center justify-center rounded-lg border border-white/[0.08] bg-black/45 backdrop-blur-sm',
+                  showPlateSelector ? 'hidden sm:flex' : 'flex'
+                )}
               >
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
                   <path d="M12 12L12 4" stroke="#22C55E" strokeWidth="1.6" strokeLinecap="round" />
@@ -757,7 +740,7 @@ export function Prototype3DSection() {
               </div>
             </div>
 
-            {/* Integrated Controls Sidebar (balanced without Tamaño estimado) */}
+            {/* Integrated Controls Sidebar */}
             <div className="lg:col-span-5 xl:col-span-4 flex flex-col justify-between gap-6 border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#151517] p-6 sm:p-7">
               <div className="flex flex-col gap-6">
                 {/* Material */}

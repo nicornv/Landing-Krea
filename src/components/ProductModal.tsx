@@ -7,6 +7,7 @@ import {
   FILAMENT_COLORS,
   type Product,
 } from '../data/kreaData';
+import { handleDriveImageError } from '../lib/driveImageFallback';
 import { cn, EDITORIAL_EASE } from '../lib/utils';
 
 interface ProductModalProps {
@@ -70,6 +71,13 @@ export function ProductModal({ product, onClose }: ProductModalProps) {
                 <img
                   src={product.imagen}
                   alt={product.nombre}
+                  referrerPolicy="no-referrer"
+                  onError={(e) =>
+                    handleDriveImageError(e, {
+                      fallbackUrl: product.fallbackImagen,
+                      tone: product.tone,
+                    })
+                  }
                   className="h-full w-full object-cover"
                 />
               ) : (

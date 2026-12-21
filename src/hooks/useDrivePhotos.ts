@@ -5,6 +5,7 @@ export interface DrivePhoto {
   id: string;
   name: string;
   url: string;
+  fallbackUrl?: string;
   createdTime: string;
   tone: PhotoTone;
 }
@@ -13,6 +14,7 @@ interface RawDrivePhoto {
   id: string;
   name: string;
   url: string;
+  fallbackUrl?: string;
   createdTime?: string;
 }
 
@@ -63,6 +65,7 @@ async function fetchDrivePhotosFresh(): Promise<DrivePhoto[]> {
             id: item.id,
             name: item.name,
             url: item.url,
+            fallbackUrl: item.fallbackUrl,
             createdTime: item.createdTime ?? '',
             tone,
           };

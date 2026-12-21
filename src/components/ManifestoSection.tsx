@@ -100,7 +100,7 @@ export function ManifestoSection() {
             transition={{ duration: 0.55, delay: 0.05, ease: EDITORIAL_EASE }}
             className="md:col-span-9"
           >
-            <h2 className="font-display text-[clamp(1.85rem,4vw,3.45rem)] font-light leading-[1.14] tracking-[-0.035em] text-white text-pretty">
+            <h2 className="font-display text-[clamp(1.85rem,4vw,3.45rem)] font-light leading-[1.14] tracking-[-0.04em] text-white text-pretty">
               Si buscás materializar una{' '}
               <span className="font-medium">maqueta</span>, un prototipo funcional o una serie
               corta con precisión de taller, podés{' '}

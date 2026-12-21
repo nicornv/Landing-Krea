@@ -8,6 +8,7 @@ export interface Product {
   medidas: string;
   descripcion: string;
   imagen: string;
+  fallbackImagen?: string;
   tone?: PhotoTone;
   destacado: boolean;
 }

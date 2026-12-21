@@ -88,7 +88,7 @@ export function ContactCTA() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.5, delay: 0.04, ease: EDITORIAL_EASE }}
-          className="font-display text-[clamp(2.15rem,5vw,3.9rem)] font-light leading-[1.06] tracking-[-0.035em] text-black text-balance"
+          className="font-display text-[clamp(2.15rem,5vw,3.9rem)] font-light leading-[1.06] tracking-[-0.04em] text-black text-balance"
         >
           ¿Tenés una idea en mente?{' '}
           <span className="font-medium text-black">La hacemos real.</span>

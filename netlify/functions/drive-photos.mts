@@ -4,6 +4,7 @@ const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif)$/i;
 interface DriveFileItem {
   id: string;
   name: string;
+  thumbnailLink?: string;
   createdTime?: string;
   mimeType?: string;
 }
@@ -39,11 +40,18 @@ function cleanFileName(rawName: string): string {
   return spaced;
 }
 
+function buildHighResFallbackUrl(file: DriveFileItem): string {
+  if (file.thumbnailLink) {
+    return file.thumbnailLink.replace(/=s\d+[^&]*/i, '=s1200');
+  }
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.id)}&sz=w1200`;
+}
+
 async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<DriveFileItem[] | null> {
   const query = `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`;
   const params = new URLSearchParams({
     q: query,
-    fields: 'files(id,name,createdTime,mimeType)',
+    fields: 'files(id,name,thumbnailLink,createdTime,mimeType)',
     orderBy: 'createdTime desc,name asc',
     pageSize: '100',
     supportsAllDrives: 'true',
@@ -118,7 +126,9 @@ export default async (_req: Request) => {
     const photos = files.map((file) => ({
       id: file.id,
       name: cleanFileName(file.name),
-      url: `https://lh3.googleusercontent.com/d/${file.id}=w1200`,
+      // Same-origin proxy URL eliminates Google hotlinking / 403 / CORS errors
+      url: `/.netlify/functions/drive-image?id=${encodeURIComponent(file.id)}`,
+      fallbackUrl: buildHighResFallbackUrl(file),
       createdTime: file.createdTime ?? '',
     }));
 

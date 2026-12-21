@@ -77,7 +77,7 @@ export function EditorialStatement() {
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.65, ease: EDITORIAL_EASE }}
-          className="font-display text-[clamp(2rem,5vw,4.15rem)] font-light leading-[1.12] tracking-[-0.035em] text-krea-tinta"
+          className="font-display text-[clamp(2rem,5vw,4.15rem)] font-light leading-[1.12] tracking-[-0.04em] text-krea-tinta"
         >
           Convertimos
           <InlineRender

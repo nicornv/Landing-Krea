@@ -7,11 +7,13 @@ import {
 } from 'framer-motion';
 import { PRODUCTOS } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
+import { handleDriveImageError } from '../lib/driveImageFallback';
 import { buildStrictAlternatingRow, type PhotoTone } from '../lib/photoTone';
 
 interface StockPhoto {
   id: string;
   image: string;
+  fallbackUrl?: string;
   alt: string;
   tone: PhotoTone;
 }
@@ -54,6 +56,7 @@ export function GalleryWall() {
     const driveStock: StockPhoto[] = drivePhotos.map((photo) => ({
       id: `drive-${photo.id}`,
       image: photo.url,
+      fallbackUrl: photo.fallbackUrl,
       alt: photo.name,
       tone: photo.tone,
     }));
@@ -107,6 +110,13 @@ export function GalleryWall() {
         src={item.image}
         alt={item.alt}
         loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={(e) =>
+          handleDriveImageError(e, {
+            fallbackUrl: item.fallbackUrl,
+            tone: item.tone,
+          })
+        }
         className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
       />
     </div>
@@ -123,6 +133,13 @@ export function GalleryWall() {
         src={item.image}
         alt={item.alt}
         loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={(e) =>
+          handleDriveImageError(e, {
+            fallbackUrl: item.fallbackUrl,
+            tone: item.tone,
+          })
+        }
         className="h-full w-full object-cover"
       />
     </div>
