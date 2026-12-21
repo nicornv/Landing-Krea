@@ -69,7 +69,7 @@ export function EditorialStatement() {
     <section
       id="servicios"
       ref={sectionRef}
-      className="bg-white py-24 sm:py-36 lg:py-40"
+      className="bg-white py-20 sm:py-36 lg:py-40"
     >
       <div className="mx-auto max-w-[1140px] px-5 sm:px-8 lg:px-12">
         <motion.h2

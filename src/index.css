@@ -45,10 +45,11 @@ html {
   color: var(--krea-tinta);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
 }
 
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   margin: 0;
 }
 
@@ -87,13 +88,48 @@ html.lenis body {
   }
 }
 
+@keyframes gallery-marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes gallery-marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 .animate-studios-marquee {
   animation: studios-marquee 30s linear infinite;
   will-change: transform;
 }
 
+.animate-gallery-marquee-left {
+  animation: gallery-marquee-left 36s linear infinite;
+  will-change: transform;
+}
+
+.animate-gallery-marquee-right {
+  animation: gallery-marquee-right 40s linear infinite;
+  will-change: transform;
+}
+
 .studios-marquee-wrap:hover .animate-studios-marquee {
   animation-play-state: paused;
+}
+
+/* Native momentum horizontal touch scroller (mobile catalog) */
+.mobile-touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
 }
 
 /* Hide scrollbars cleanly */
@@ -133,6 +169,8 @@ html.lenis body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-studios-marquee,
+  .animate-gallery-marquee-left,
+  .animate-gallery-marquee-right,
   .animate-action-swap-in {
     animation: none !important;
   }

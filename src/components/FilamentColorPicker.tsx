@@ -307,8 +307,8 @@ export function FilamentColorPicker({ value, onChange }: FilamentColorPickerProp
       </div>
 
       {/* Synced HEX + RGB editable inputs */}
-      <div className="grid grid-cols-12 gap-2">
-        <label className="col-span-5 flex flex-col gap-1">
+      <div className="grid grid-cols-12 gap-1.5 sm:gap-2">
+        <label className="col-span-4 sm:col-span-5 flex flex-col gap-1">
           <span className="text-[10.5px] font-light uppercase tracking-[0.04em] text-white/45">
             HEX
           </span>
@@ -320,12 +320,12 @@ export function FilamentColorPicker({ value, onChange }: FilamentColorPickerProp
             onBlur={handleHexBlur}
             spellCheck={false}
             maxLength={7}
-            className="w-full rounded-lg border border-white/12 bg-[#111113] px-2.5 py-1.5 text-[12.5px] font-normal text-white outline-none transition-colors focus:border-krea-accent"
+            className="w-full rounded-lg border border-white/12 bg-[#111113] px-2 sm:px-2.5 py-1.5 text-[12px] sm:text-[12.5px] font-normal text-white outline-none transition-colors focus:border-krea-accent"
           />
         </label>
 
         {(['r', 'g', 'b'] as const).map((ch) => (
-          <label key={ch} className="col-span-2 flex flex-col gap-1 first-of-type:col-span-2">
+          <label key={ch} className="col-span-2 flex flex-col gap-1">
             <span className="text-[10.5px] font-light uppercase tracking-[0.04em] text-white/45">
               {ch.toUpperCase()}
             </span>
@@ -336,13 +336,13 @@ export function FilamentColorPicker({ value, onChange }: FilamentColorPickerProp
               value={rgb[ch]}
               onChange={(e) => handleRgbChannelChange(ch, e.target.value)}
               maxLength={3}
-              className="w-full rounded-lg border border-white/12 bg-[#111113] px-2 py-1.5 text-center text-[12.5px] font-normal text-white outline-none transition-colors focus:border-krea-accent"
+              className="w-full rounded-lg border border-white/12 bg-[#111113] px-1 sm:px-2 py-1.5 text-center text-[12px] sm:text-[12.5px] font-normal text-white outline-none transition-colors focus:border-krea-accent"
             />
           </label>
         ))}
 
-        {/* Quick-access native picker fallback button (col-span-1) */}
-        <div className="col-span-1 flex flex-col justify-end">
+        {/* Quick-access native picker fallback button */}
+        <div className="col-span-2 sm:col-span-1 flex flex-col justify-end">
           <label
             title="Selector nativo"
             className="relative flex h-[32px] w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-white/12 bg-[#111113] transition-colors hover:border-white/30"

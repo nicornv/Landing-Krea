@@ -12,7 +12,7 @@ export function ContactCTA() {
   return (
     <section
       id="contacto"
-      className="relative overflow-hidden bg-white py-24 sm:py-36 lg:py-40"
+      className="relative overflow-hidden bg-white py-20 sm:py-36 lg:py-40"
     >
       <div className="mx-auto flex max-w-[820px] flex-col items-center px-5 text-center sm:px-8">
         {/* 3 Fanned Real KREA Cards */}

@@ -113,7 +113,7 @@ export function Hero() {
     <section
       id="top"
       ref={sectionRef}
-      className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden bg-white pt-28 pb-16 sm:pt-32 sm:pb-20 lg:pt-28 lg:pb-20"
+      className="relative flex min-h-[100svh] flex-col justify-center overflow-hidden bg-white pt-24 pb-12 sm:pt-32 sm:pb-20 lg:pt-28 lg:pb-20"
     >
       <div
         aria-hidden="true"
@@ -140,7 +140,7 @@ export function Hero() {
             initial={prefersReduced ? false : { opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.75, ease: EDITORIAL_EASE }}
-            className="font-display text-[clamp(2.55rem,5.8vw,4.9rem)] font-light leading-[1.08] tracking-[-0.04em] text-krea-tinta text-balance"
+            className="font-display text-[clamp(2.2rem,8.4vw,4.9rem)] sm:text-[clamp(2.55rem,5.8vw,4.9rem)] font-light leading-[1.08] tracking-[-0.04em] text-krea-tinta text-balance"
           >
             Impresión 3D para llevar tus{' '}
             <span className="font-medium">ideas</span> a lo{' '}

@@ -493,10 +493,12 @@ export function Prototype3DSection() {
     const onPointerDown = (e: PointerEvent) => {
       centering = false;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      try {
-        host.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
+      if (e.pointerType !== 'touch') {
+        try {
+          host.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
       }
       if (pointers.size === 2) {
         prevPinchDist = pinchDistance();
@@ -726,7 +728,7 @@ export function Prototype3DSection() {
                 handle3DFile(e.dataTransfer.files?.[0]);
               }}
               className={cn(
-                'relative lg:col-span-7 xl:col-span-8 min-h-[340px] sm:min-h-[440px] lg:min-h-[520px] bg-[#0D0D0F] transition-colors',
+                'relative lg:col-span-7 xl:col-span-8 min-h-[300px] sm:min-h-[440px] lg:min-h-[520px] bg-[#0D0D0F] transition-colors',
                 isDragOver && 'ring-2 ring-inset ring-krea-accent/70 bg-[#151211]'
               )}
             >
@@ -734,7 +736,7 @@ export function Prototype3DSection() {
                 ref={canvasHostRef}
                 data-lenis-prevent
                 aria-label="Visor 3D interactivo de KREA"
-                className="h-full w-full cursor-grab active:cursor-grabbing touch-none"
+                className="h-full w-full cursor-grab active:cursor-grabbing touch-pan-y md:touch-none"
               />
 
               <div className="pointer-events-none absolute bottom-4 left-4 text-[12px] font-light text-white/45">
