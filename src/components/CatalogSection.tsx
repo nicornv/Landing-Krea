@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   CATEGORIAS,
@@ -21,50 +21,6 @@ function normalizeKey(value: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
-}
-
-function mapDriveCategory(folderCategory: string, fileName: string): { key: string; label?: string } {
-  const normFolder = normalizeKey(folderCategory);
-
-  if (normFolder && normFolder !== 'general') {
-    if (normFolder.includes('maqueta')) return { key: 'maquetas' };
-    if (normFolder.includes('navid') || normFolder.includes('fiesta')) return { key: 'especial navidad' };
-    if (normFolder.includes('funcional') || normFolder.includes('accesorio')) return { key: 'funcionales y accesorios' };
-    if (normFolder.includes('decora') || normFolder.includes('diseno')) return { key: 'decoración y diseño' };
-    if (normFolder.includes('arquitect')) return { key: 'elementos arquitectónicos' };
-    if (normFolder.includes('medida') || normFolder.includes('prototipo')) return { key: 'prototipos a medida' };
-    // Preserve custom Google Drive subfolder name as its own clean filterable category
-    return { key: normFolder, label: folderCategory.trim() };
-  }
-
-  const lower = normalizeKey(fileName);
-  if (lower.includes('maqueta') || lower.includes('volumetr')) return { key: 'maquetas' };
-  if (
-    lower.includes('navid') ||
-    lower.includes('snoopy') ||
-    lower.includes('grinch') ||
-    lower.includes('gnomo') ||
-    lower.includes('arbol')
-  ) {
-    return { key: 'especial navidad' };
-  }
-  if (
-    lower.includes('soporte') ||
-    lower.includes('organizador') ||
-    lower.includes('joystick') ||
-    lower.includes('auricular')
-  ) {
-    return { key: 'funcionales y accesorios' };
-  }
-  if (
-    lower.includes('maceta') ||
-    lower.includes('lampara') ||
-    lower.includes('jarron')
-  ) {
-    return { key: 'decoración y diseño' };
-  }
-  if (lower.includes('celos') || lower.includes('moldura')) return { key: 'elementos arquitectónicos' };
-  return { key: 'prototipos a medida' };
 }
 
 function MinimalGeometryFallback({ isOrange }: { isOrange: boolean }) {
@@ -108,53 +64,75 @@ export function CatalogSection() {
   const { photos: drivePhotos } = useDrivePhotos();
   const prefersReduced = useReducedMotion();
 
-  // Combine live Google Drive stock photos + local studio stock photos,
-  // preserving Drive subfolder categories and round-robin variety
+  // Limit Piezas destacadas categories strictly to the ones present in Google Drive
+  // (only falls back to local categories if Drive has not loaded or is unavailable)
   const { allProducts, categoryTabs, categoryLabels } = useMemo(() => {
-    const customLabels: Record<string, string> = { ...CATEGORIA_LABELS };
-    const extraKeys: string[] = [];
+    if (drivePhotos.length > 0) {
+      const labels: Record<string, string> = { todo: 'Todo' };
+      const driveCategoryKeys: string[] = [];
 
-    const driveProducts: Product[] = drivePhotos.map((photo) => {
-      const mapped = mapDriveCategory(photo.category, photo.name);
-      if (mapped.label && !customLabels[mapped.key]) {
-        customLabels[mapped.key] = mapped.label;
-        extraKeys.push(mapped.key);
-      }
+      const driveProducts: Product[] = drivePhotos.map((photo) => {
+        const rawCat = photo.category?.trim() || 'General';
+        const key = normalizeKey(rawCat) || 'general';
+        if (!labels[key]) {
+          labels[key] = rawCat;
+          driveCategoryKeys.push(key);
+        }
+        return {
+          id: `drive-${photo.id}`,
+          nombre: photo.name,
+          categoria: key,
+          material: 'PLA',
+          medidas: 'A medida',
+          descripcion:
+            'Pieza del stock de KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
+          imagen: photo.url,
+          fallbackImagen: photo.fallbackUrl,
+          tone: photo.tone,
+          destacado: true,
+        };
+      });
+
+      const varied = interleaveByCategoryRoundRobin(
+        driveProducts.map((p) => ({
+          ...p,
+          tone: (p.tone ?? 'white') as PhotoTone,
+          category: p.categoria,
+        }))
+      );
+      const interleaved = interleaveByTone(varied, 'white');
+
       return {
-        id: `drive-${photo.id}`,
-        nombre: photo.name,
-        categoria: mapped.key,
-        material: 'PLA',
-        medidas: 'A medida',
-        descripcion:
-          'Pieza del stock de KREA 3D Estudio. Consultanos para personalizar material, color y escala.',
-        imagen: photo.url,
-        fallbackImagen: photo.fallbackUrl,
-        tone: photo.tone,
-        destacado: true,
+        allProducts: interleaved,
+        categoryTabs: ['todo', ...driveCategoryKeys],
+        categoryLabels: labels,
       };
-    });
+    }
 
-    const photographed = [...driveProducts, ...PRODUCTOS.filter((p) => Boolean(p.imagen))].map(
-      (p) => ({
-        ...p,
-        tone: (p.tone ?? 'white') as PhotoTone,
-        category: p.categoria,
-      })
-    );
-
-    const roundRobinVaried = interleaveByCategoryRoundRobin(photographed);
-    const interleavedPhotos = interleaveByTone(roundRobinVaried, 'white');
+    // Fallback to local repo stock if Drive is empty/unavailable
+    const photographed = PRODUCTOS.filter((p) => Boolean(p.imagen)).map((p) => ({
+      ...p,
+      tone: (p.tone ?? 'white') as PhotoTone,
+      category: p.categoria,
+    }));
+    const varied = interleaveByCategoryRoundRobin(photographed);
+    const interleaved = interleaveByTone(varied, 'white');
     const withoutPhoto = PRODUCTOS.filter((p) => !p.imagen);
 
     return {
-      allProducts: [...interleavedPhotos, ...withoutPhoto],
-      categoryTabs: [...CATEGORIAS, ...extraKeys],
-      categoryLabels: customLabels,
+      allProducts: [...interleaved, ...withoutPhoto],
+      categoryTabs: [...CATEGORIAS] as string[],
+      categoryLabels: { ...CATEGORIA_LABELS } as Record<string, string>,
     };
   }, [drivePhotos]);
 
-  // Prioritize real photographed items; only fall back to non-photo items if a filtered category has 0 photos yet
+  // Reset active tab to 'todo' if the available Drive categories change
+  useEffect(() => {
+    if (!categoryTabs.includes(activeCategory)) {
+      setActiveCategory('todo');
+    }
+  }, [categoryTabs, activeCategory]);
+
   const filteredProducts = useMemo(() => {
     const inCategory =
       activeCategory === 'todo'
