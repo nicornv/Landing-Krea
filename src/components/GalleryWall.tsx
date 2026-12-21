@@ -131,7 +131,15 @@ export function GalleryWall() {
       className="overflow-x-hidden bg-white pt-0 pb-20 sm:pb-28"
     >
       {/* Mobile (< md): smooth GPU continuous opposite-direction infinite marquee (1:1 square cards) */}
-      <div className="flex flex-col gap-3.5 md:hidden">
+      <div
+        className="flex flex-col gap-3.5 md:hidden"
+        style={{
+          maskImage:
+            'linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%)',
+        }}
+      >
         <div className="overflow-hidden">
           <div className="animate-gallery-marquee-left flex w-max items-stretch">
             <div className="flex shrink-0 gap-3.5 pr-3.5">
@@ -156,7 +164,15 @@ export function GalleryWall() {
       </div>
 
       {/* Desktop (>= md): scroll-linked opposite horizontal drift (1:1 square cards) */}
-      <div className="hidden md:flex flex-col gap-5">
+      <div
+        className="hidden md:flex flex-col gap-5"
+        style={{
+          maskImage:
+            'linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%)',
+          WebkitMaskImage:
+            'linear-gradient(to right, transparent 0%, black 7%, black 93%, transparent 100%)',
+        }}
+      >
         <motion.div
           style={{ x: row1X }}
           className="flex items-stretch gap-5 pl-12 will-change-transform"
