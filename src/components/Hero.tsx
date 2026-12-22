@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
-import { copyInquiryMessage, NEGOCIO, PRODUCTOS } from '../data/kreaData';
+import { NEGOCIO, PRODUCTOS } from '../data/kreaData';
 import { useDrivePhotos } from '../hooks/useDrivePhotos';
 import { handleDriveImageError } from '../lib/driveImageFallback';
+import { openInstagramDM } from '../lib/instagramDm';
 import { buildVariedAlternatingRow, type PhotoTone } from '../lib/photoTone';
 import { EDITORIAL_EASE } from '../lib/utils';
 
@@ -340,7 +341,7 @@ export function Hero() {
               href={NEGOCIO.link}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() => copyInquiryMessage()}
+              onClick={(e) => openInstagramDM(e)}
               className="group inline-flex items-center justify-center gap-2 rounded-lg border border-krea-tinta/15 bg-white/95 px-5 sm:px-6 py-2.5 sm:py-3 text-[14px] sm:text-[14.5px] font-normal text-krea-tinta backdrop-blur-sm transition-colors duration-200 hover:border-krea-tinta/35 hover:bg-krea-light-surface"
             >
               <span>Cotizar a medida</span>

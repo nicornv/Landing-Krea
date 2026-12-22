@@ -10,6 +10,7 @@ import { ManifestoSection } from './components/ManifestoSection';
 import { Prototype3DSection } from './components/Prototype3DSection';
 import { ContactCTA } from './components/ContactCTA';
 import { TraditionalFooter } from './components/TraditionalFooter';
+import { InstagramDmToast } from './components/InstagramDmToast';
 
 export function App() {
 
@@ -68,6 +69,7 @@ export function App() {
         </main>
 
         <TraditionalFooter />
+        <InstagramDmToast />
       </div>
     </MotionConfig>
   );

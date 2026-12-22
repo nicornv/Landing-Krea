@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
-import { copyInquiryMessage, NEGOCIO } from '../data/kreaData';
+import { NEGOCIO } from '../data/kreaData';
+import { openInstagramDM } from '../lib/instagramDm';
 import { EDITORIAL_EASE } from '../lib/utils';
 import { ActionSwapCascadeButton } from './ui/be-ui-action-swap';
 
@@ -105,7 +106,7 @@ export function ContactCTA() {
             href={NEGOCIO.link}
             target="_blank"
             rel="noopener noreferrer"
-            onClick={() => copyInquiryMessage()}
+            onClick={(e) => openInstagramDM(e)}
             className="group inline-flex h-12 min-w-[168px] items-center justify-center gap-2 rounded-lg bg-krea-dark-surface px-7 text-[14.5px] font-normal text-white shadow-contact transition-colors duration-200 hover:bg-krea-accent"
           >
             <span>Contacto</span>

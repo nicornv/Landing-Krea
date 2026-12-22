@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowUpRight, Menu, X } from 'lucide-react';
 import { NEGOCIO } from '../data/kreaData';
+import { openInstagramDM } from '../lib/instagramDm';
 import { cn, EDITORIAL_EASE } from '../lib/utils';
 
 const NAV_LINKS = [
@@ -113,7 +114,10 @@ export function Navbar() {
                 href={NEGOCIO.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => setMobileOpen(false)}
+                onClick={(e) => {
+                  setMobileOpen(false);
+                  openInstagramDM(e);
+                }}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-krea-accent px-5 py-3 text-[14.5px] font-normal text-white transition-colors hover:bg-krea-accent-dark"
               >
                 <span>Cotizar por Instagram</span>

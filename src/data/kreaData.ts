@@ -24,7 +24,7 @@ export interface StudioPartner {
 }
 
 export const DEFAULT_INQUIRY_MESSAGE =
-  'Hola, vengo de la página, me gustaría consultar sobre un producto';
+  'Hola, vengo de la página y me gustaría hacer una consulta.';
 
 export const NEGOCIO = {
   nombre: 'KREA 3D Estudio',
@@ -35,17 +35,11 @@ export const NEGOCIO = {
   instagramUrl: 'https://www.instagram.com/krea3d.estudio/',
   email: 'krea3d.estudio@gmail.com',
   igDmBase: 'https://ig.me/m/krea3d.estudio',
-  link: `https://ig.me/m/krea3d.estudio?text=${encodeURIComponent(DEFAULT_INQUIRY_MESSAGE)}`,
+  link: 'https://ig.me/m/krea3d.estudio',
 } as const;
 
 export function buildInquiryUrl(message: string): string {
   return `${NEGOCIO.igDmBase}?text=${encodeURIComponent(message)}`;
-}
-
-export function copyInquiryMessage(message: string = DEFAULT_INQUIRY_MESSAGE): void {
-  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-    void navigator.clipboard.writeText(message).catch(() => {});
-  }
 }
 
 export const FILAMENT_COLORS = [

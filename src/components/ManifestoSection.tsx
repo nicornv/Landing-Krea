@@ -1,5 +1,6 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { copyInquiryMessage, EQUIPO_ESTUDIOS, NEGOCIO, type StudioPartner } from '../data/kreaData';
+import { EQUIPO_ESTUDIOS, NEGOCIO, type StudioPartner } from '../data/kreaData';
+import { openInstagramDM } from '../lib/instagramDm';
 import { EDITORIAL_EASE } from '../lib/utils';
 
 function StudioMonochromeMark({ studio }: { studio: StudioPartner }) {
@@ -107,7 +108,7 @@ export function ManifestoSection() {
                 href={NEGOCIO.link}
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => copyInquiryMessage()}
+                onClick={(e) => openInstagramDM(e)}
                 className="font-medium text-krea-accent underline decoration-krea-accent decoration-[1.5px] underline-offset-[8px] transition-colors duration-200 hover:text-white hover:decoration-white"
               >
                 Escribinos aquí
