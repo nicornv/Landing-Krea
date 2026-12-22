@@ -42,7 +42,7 @@ async function fetchDrivePhotosFresh(): Promise<DrivePhoto[]> {
 
   inFlight = (async () => {
     try {
-      const res = await fetch('/.netlify/functions/drive-photos', {
+      const res = await fetch('/api/drive-photos', {
         headers: { Accept: 'application/json' },
         cache: import.meta.env.DEV ? 'no-store' : 'default',
       });

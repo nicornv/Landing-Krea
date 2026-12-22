@@ -118,8 +118,8 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
   return {
     name: 'krea-drive-sync-dev-middleware',
     configureServer(server) {
-      // 1) Same-origin image proxy middleware matching netlify/functions/drive-image.mts
-      server.middlewares.use('/.netlify/functions/drive-image', async (req, res) => {
+      // 1) Same-origin image proxy middleware matching api/drive-image.ts
+      server.middlewares.use('/api/drive-image', async (req, res) => {
         const parsed = new URL(req.url || '', 'http://localhost');
         const id = parsed.searchParams.get('id')?.trim() || '';
         if (!id || !SAFE_FILE_ID_REGEX.test(id)) {
@@ -175,8 +175,8 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
         res.end('Unable to fetch Drive image');
       });
 
-      // 2) Live Drive folder + subfolder listing middleware matching netlify/functions/drive-photos.mts
-      server.middlewares.use('/.netlify/functions/drive-photos', async (_req, res) => {
+      // 2) Live Drive folder + subfolder listing middleware matching api/drive-photos.ts
+      server.middlewares.use('/api/drive-photos', async (_req, res) => {
         const folderId = env.GOOGLE_DRIVE_FOLDER_ID?.trim() || DEFAULT_FOLDER_ID;
         const apiKey = env.GOOGLE_DRIVE_API_KEY?.trim();
 
@@ -245,7 +245,7 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
             id: file.id,
             name: cleanFileName(file.name),
             category: file.category || 'General',
-            url: `/.netlify/functions/drive-image?id=${encodeURIComponent(file.id)}`,
+            url: `/api/drive-image?id=${encodeURIComponent(file.id)}`,
             fallbackUrl: file.thumbnailLink
               ? file.thumbnailLink.replace(/=s\d+[^&]*/i, '=s1200')
               : `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.id)}&sz=w1200`,
