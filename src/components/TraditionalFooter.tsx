@@ -1,5 +1,5 @@
 import { Instagram, Mail, MessageCircle } from 'lucide-react';
-import { NEGOCIO } from '../data/kreaData';
+import { copyInquiryMessage, NEGOCIO } from '../data/kreaData';
 
 export function TraditionalFooter() {
   return (
@@ -78,9 +78,10 @@ export function TraditionalFooter() {
                     href={NEGOCIO.link}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => copyInquiryMessage()}
                     className="transition-colors hover:text-white"
                   >
-                    Envíos a todo el país
+                    Envíos a todo CABA
                   </a>
                 </li>
                 <li>
@@ -111,6 +112,7 @@ export function TraditionalFooter() {
                   href={NEGOCIO.link}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => copyInquiryMessage()}
                   aria-label="Mensaje directo por Instagram"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/12 text-white/70 transition-colors hover:border-krea-accent hover:text-white"
                 >

@@ -8,8 +8,6 @@ import {
 } from 'framer-motion';
 import { EDITORIAL_EASE } from '../lib/utils';
 
-const CAPABILITIES = ['Impresión 3D', 'Modelado 3D', 'Prototipado', 'Maquetas'];
-
 interface InlineRenderProps {
   src: string;
   alt: string;
@@ -130,17 +128,6 @@ export function EditorialStatement() {
             Trabajamos desde tu archivo <span className="font-normal text-krea-tinta">.STL</span> o{' '}
             <span className="font-normal text-krea-tinta">.3MF</span>, o diseñamos la pieza desde cero.
           </p>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {CAPABILITIES.map((item) => (
-              <span
-                key={item}
-                className="rounded-lg border border-krea-tinta/10 bg-krea-light-surface px-3.5 py-1.5 text-[13px] font-light text-krea-tinta"
-              >
-                {item}
-              </span>
-            ))}
-          </div>
         </motion.div>
       </div>
     </section>

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
-import { NEGOCIO } from '../data/kreaData';
+import { copyInquiryMessage, NEGOCIO } from '../data/kreaData';
 import { EDITORIAL_EASE } from '../lib/utils';
 import { ActionSwapCascadeButton } from './ui/be-ui-action-swap';
 
@@ -105,6 +105,7 @@ export function ContactCTA() {
             href={NEGOCIO.link}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={() => copyInquiryMessage()}
             className="group inline-flex h-12 min-w-[168px] items-center justify-center gap-2 rounded-lg bg-krea-dark-surface px-7 text-[14.5px] font-normal text-white shadow-contact transition-colors duration-200 hover:bg-krea-accent"
           >
             <span>Contacto</span>
@@ -129,7 +130,7 @@ export function ContactCTA() {
           transition={{ duration: 0.45, delay: 0.12, ease: EDITORIAL_EASE }}
           className="mt-5 text-[13.5px] font-light text-krea-suave"
         >
-          Cotizaciones rápidas · Envíos a todo el país · Archivos .STL, .3MF o diseño desde cero
+          Cotizaciones rápidas · Envíos a todo CABA · Archivos .STL, .3MF o diseño desde cero
         </motion.p>
       </div>
     </section>

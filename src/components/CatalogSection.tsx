@@ -160,7 +160,7 @@ export function CatalogSection() {
     return filteredProducts.map((product) => ({
       id: product.id,
       title: product.nombre,
-      subtitle: `${product.material} · ${categoryLabels[product.categoria] ?? product.categoria}`,
+      subtitle: categoryLabels[product.categoria] ?? product.categoria,
       image: product.imagen || undefined,
       fallbackImage: product.fallbackImagen,
       alt: product.nombre,

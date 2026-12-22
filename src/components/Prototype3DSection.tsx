@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, ArrowUpRight, Box, RotateCcw, Upload, X } from 'lucide-react';
 import * as THREE from 'three';
-import { buildInquiryUrl } from '../data/kreaData';
+import { buildInquiryUrl, copyInquiryMessage } from '../data/kreaData';
 import {
   computeFitCameraDistance,
   disposeObjectGeometries,
@@ -590,9 +590,8 @@ export function Prototype3DSection() {
 
   const showPlateSelector = plates.length >= 2;
 
-  const inquiryHref = buildInquiryUrl(
-    `Hola! Quiero consultar por un presupuesto para una impresión 3D a medida — Material: ${material}, Color: ${filamentHex}${uploadedFileName ? `, Archivo: ${uploadedFileName}` : ''}.`
-  );
+  const inquiryMessage = `Hola, vengo de la página, me gustaría consultar sobre un producto — Material: ${material}, Color: ${filamentHex}${uploadedFileName ? `, Archivo: ${uploadedFileName}` : ''}.`;
+  const inquiryHref = buildInquiryUrl(inquiryMessage);
 
   return (
     <section id="prototipo-3d" className="relative overflow-visible bg-white pt-24 pb-24 sm:pt-32 sm:pb-24">
@@ -841,6 +840,7 @@ export function Prototype3DSection() {
                 href={inquiryHref}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => copyInquiryMessage(inquiryMessage)}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-krea-accent px-5 py-3.5 text-[14.5px] font-normal text-white transition-colors duration-200 hover:bg-krea-accent-dark"
               >
                 <span>Consultá tu pedido</span>

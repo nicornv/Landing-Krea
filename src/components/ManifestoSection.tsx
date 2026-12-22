@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { EQUIPO_ESTUDIOS, NEGOCIO, type StudioPartner } from '../data/kreaData';
+import { copyInquiryMessage, EQUIPO_ESTUDIOS, NEGOCIO, type StudioPartner } from '../data/kreaData';
 import { EDITORIAL_EASE } from '../lib/utils';
 
 function StudioMonochromeMark({ studio }: { studio: StudioPartner }) {
@@ -101,16 +101,16 @@ export function ManifestoSection() {
             className="md:col-span-9"
           >
             <h2 className="font-display text-[clamp(1.85rem,4vw,3.45rem)] font-light leading-[1.14] tracking-[-0.04em] text-white text-pretty">
-              Si buscás materializar una{' '}
-              <span className="font-medium">maqueta</span>, un prototipo funcional o una serie
-              corta con precisión de taller, podés{' '}
+              ¿Querés hacer realidad una{' '}
+              <span className="font-medium">maqueta</span>, un prototipo o algún otro proyecto?{' '}
               <a
                 href={NEGOCIO.link}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => copyInquiryMessage()}
                 className="font-medium text-krea-accent underline decoration-krea-accent decoration-[1.5px] underline-offset-[8px] transition-colors duration-200 hover:text-white hover:decoration-white"
               >
-                escribirnos aquí
+                Escribinos aquí
               </a>
               .
             </h2>
@@ -127,14 +127,13 @@ export function ManifestoSection() {
           <div className="md:col-span-6" />
           <div className="md:col-span-3">
             <p className="text-[14.5px] font-light leading-[1.65] text-krea-dark-muted">
-              En KREA 3D Estudio combinamos arquitectura, modelado paramétrico e impresión 3D para
+              En Krea3D.Estudio combinamos arquitectura, modelado paramétrico e impresión 3D para
               estudios, marcas y creadores desde CABA.
             </p>
           </div>
           <div className="md:col-span-3">
             <p className="text-[14.5px] font-light leading-[1.65] text-krea-dark-muted">
-              Trabajamos con PLA, PETG y filamentos técnicos de alta definición, con entregas
-              cuidadas y envíos a todo el país.
+              Trabajamos con PLA y PETG alta definición, con entregas cuidadas y envíos a todo CABA.
             </p>
           </div>
         </motion.div>
