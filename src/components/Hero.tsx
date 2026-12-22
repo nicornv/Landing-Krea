@@ -316,8 +316,8 @@ export function Hero() {
             transition={{ duration: 0.7, delay: 0.1, ease: EDITORIAL_EASE }}
             className="mt-5 max-w-[44ch] text-[15px] sm:text-[17px] font-light leading-[1.55] tracking-[-0.01em] text-krea-suave text-pretty"
           >
-            Modelado digital, maquetas de arquitectura, prototipado funcional y objetos de diseño
-            fabricados a medida en CABA.
+            Modelado digital, maquetas de arquitectura y objetos de diseño fabricados a medida en
+            CABA.
           </motion.p>
 
           <motion.div

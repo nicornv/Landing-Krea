@@ -7,9 +7,8 @@ import { cn, EDITORIAL_EASE } from '../lib/utils';
 
 const NAV_LINKS = [
   { label: 'Catálogo', href: '#catalogo' },
-  { label: 'Proceso', href: '#proceso' },
-  { label: 'Prototipo 3D', href: '#prototipo-3d' },
   { label: 'Nosotros', href: '#nosotros' },
+  { label: 'Probá tu Pieza', href: '#prototipo-3d' },
 ];
 
 export function Navbar() {

@@ -184,7 +184,7 @@ export function CatalogSection() {
             transition={{ duration: 0.6, ease: EDITORIAL_EASE }}
             className="font-display text-[clamp(2rem,4.4vw,3.5rem)] font-light leading-[1.05] tracking-[-0.04em] text-white"
           >
-            Piezas <span className="font-medium">destacadas</span>
+            Nuestras <span className="font-medium">piezas</span>
           </motion.h2>
 
           <div
