@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { NEGOCIO, PRODUCTOS } from '../data/kreaData';
-import { useDrivePhotos } from '../hooks/useDrivePhotos';
+import { useHeroDriveMedia } from '../hooks/useHeroDriveMedia';
 import { handleDriveImageError } from '../lib/driveImageFallback';
 import { openInstagramDM } from '../lib/instagramDm';
 import { buildVariedAlternatingRow, type PhotoTone } from '../lib/photoTone';
@@ -10,7 +10,7 @@ import { EDITORIAL_EASE } from '../lib/utils';
 
 const ROTATING_WORDS = ['real.', 'preciso.', 'tangible.', 'físico.'];
 const WORD_SWAP_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-const ORBIT_CARD_COUNT = 10;
+const ORBIT_CARD_COUNT = 8;
 const BASE_ANGULAR_VELOCITY = 0.21; // rad/s (~30s full revolution)
 
 interface OrbitCardItem {
@@ -70,27 +70,33 @@ export function Hero() {
 
   const prefersReduced = useReducedMotion();
   const [wordIndex, setWordIndex] = useState(0);
-  const { photos: drivePhotos } = useDrivePhotos();
+  const { media: heroDriveMedia } = useHeroDriveMedia();
 
-  // Build 10 orbital cards: always combine live Google Drive + local stock photos,
-  // interleaved round-robin by category and strictly alternating white <-> orange (#D8522E)
+  // Feed the Hero orbit exclusively from Google Drive "Fotos / Videos de la marca"
+  // (evenly repeating to fill a balanced 8–10 slot orbit if fewer items exist, with local fallback if offline)
   const orbitItems = useMemo<OrbitCardItem[]>(() => {
-    const driveItems: OrbitCardItem[] = drivePhotos.map((photo) => ({
-      id: `drive-${photo.id}`,
-      image: photo.url,
-      fallbackUrl: photo.fallbackUrl,
-      alt: photo.name,
-      tone: photo.tone,
-      category: photo.category || 'General',
-    }));
+    if (heroDriveMedia.length > 0) {
+      const targetCount = Math.min(10, Math.max(ORBIT_CARD_COUNT, heroDriveMedia.length));
+      return Array.from({ length: targetCount }, (_, idx) => {
+        const item = heroDriveMedia[idx % heroDriveMedia.length];
+        return {
+          id: `hero-drive-${item.id}-${idx}`,
+          image: item.url,
+          fallbackUrl: item.fallbackUrl,
+          alt: item.name,
+          tone: idx % 2 === 1 ? 'orange' : 'white',
+          category: 'Marca',
+        };
+      });
+    }
 
-    const pool = [...driveItems, ...LOCAL_ORBIT_FALLBACK];
-
-    return buildVariedAlternatingRow(pool, ORBIT_CARD_COUNT, 'white', 0).map((item, idx) => ({
-      ...item,
-      id: `orbit-${item.id}-${idx}`,
-    }));
-  }, [drivePhotos]);
+    return buildVariedAlternatingRow(LOCAL_ORBIT_FALLBACK, ORBIT_CARD_COUNT, 'white', 0).map(
+      (item, idx) => ({
+        ...item,
+        id: `orbit-fallback-${item.id}-${idx}`,
+      })
+    );
+  }, [heroDriveMedia]);
 
   // Smooth word rotation timer
   useEffect(() => {
@@ -226,7 +232,7 @@ export function Hero() {
         ref={orbitStageRef}
         className="relative mx-auto flex min-h-[calc(100svh-5.5rem)] w-full max-w-[1440px] items-center justify-center px-5 sm:px-8 lg:px-12"
       >
-        {/* 3D Elliptical Orbital Ring (clean product cards, no titles, alternating white/orange) */}
+        {/* 3D Elliptical Orbital Ring (preserves each file's original aspect ratio & format with rounded-xl corners) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -246,9 +252,7 @@ export function Hero() {
                   targetSpeedRef.current = 1;
                 }}
                 style={{ willChange: 'transform, opacity, filter' }}
-                className={`pointer-events-auto absolute h-[62px] w-[62px] sm:h-[104px] sm:w-[104px] lg:h-[122px] lg:w-[122px] overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.14)] ${
-                  isOrange ? 'bg-[#D8522E]' : 'bg-white'
-                }`}
+                className="pointer-events-auto absolute inline-flex items-center justify-center overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.16)]"
               >
                 <img
                   src={item.image}
@@ -263,7 +267,7 @@ export function Hero() {
                       tone: isOrange ? 'orange' : 'white',
                     })
                   }
-                  className="h-full w-full select-none object-cover"
+                  className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl"
                 />
               </div>
             );

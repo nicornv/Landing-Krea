@@ -1,4 +1,6 @@
 const SAFE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
+// Only pass browser-renderable image MIME types (skip raw image/heic or video/quicktime so thumbnail JPEG is used)
+const WEB_IMAGE_MIME_REGEX = /^image\/(jpeg|jpg|png|webp|avif|gif)/i;
 
 interface VercelRequestLike {
   url?: string;
@@ -41,17 +43,17 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
   const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
   const encodedId = encodeURIComponent(id);
 
-  const candidates: string[] = [];
+  // Prefer high-res Drive thumbnail (auto-converts .HEIC and .MOV/.MP4 into web JPEG preserving aspect ratio)
+  const candidates: string[] = [
+    `https://drive.google.com/thumbnail?id=${encodedId}&sz=w1200`,
+    `https://lh3.googleusercontent.com/d/${encodedId}=w1200`,
+  ];
   if (apiKey) {
     candidates.push(
       `https://www.googleapis.com/drive/v3/files/${encodedId}?alt=media&key=${encodeURIComponent(apiKey)}`
     );
   }
-  candidates.push(
-    `https://drive.google.com/thumbnail?id=${encodedId}&sz=w1200`,
-    `https://lh3.googleusercontent.com/d/${encodedId}=w1200`,
-    `https://drive.google.com/uc?export=view&id=${encodedId}`
-  );
+  candidates.push(`https://drive.google.com/uc?export=view&id=${encodedId}`);
 
   for (const url of candidates) {
     try {
@@ -66,7 +68,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       if (!upstream.ok) continue;
 
       const contentType = upstream.headers.get('content-type') || '';
-      if (!contentType.toLowerCase().startsWith('image/')) continue;
+      if (!WEB_IMAGE_MIME_REGEX.test(contentType)) continue;
 
       const buffer = await upstream.arrayBuffer();
       if (buffer.byteLength === 0) continue;

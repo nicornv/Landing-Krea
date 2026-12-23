@@ -1,5 +1,9 @@
 const DEFAULT_FOLDER_ID = '101NZ0K5mSBXgu8D-GvXdluffuS5Qit6c';
-const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif)$/i;
+const DEFAULT_HERO_FOLDER_ID = '1DZ1N3sLSfDoqEDcGxJpUDIGKRtLPNNeh';
+
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif|heic|heif)$/i;
+const VIDEO_EXT_REGEX = /\.(mov|mp4|webm|m4v)$/i;
+const HERO_MEDIA_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif|heic|heif|mov|mp4|webm|m4v)$/i;
 
 interface VercelRequestLike {
   url?: string;
@@ -16,6 +20,7 @@ interface DriveFileItem {
   id: string;
   name: string;
   category: string;
+  mediaType?: 'image' | 'video';
   thumbnailLink?: string;
   createdTime?: string;
   mimeType?: string;
@@ -32,6 +37,21 @@ interface RawDriveApiFile {
 interface DriveFilesResponse {
   files?: RawDriveApiFile[];
   error?: { message?: string };
+}
+
+function getQueryParam(req: VercelRequestLike, key: string): string {
+  const val = req.query?.[key];
+  if (typeof val === 'string') return val.trim();
+  if (Array.isArray(val) && typeof val[0] === 'string') return val[0].trim();
+  if (req.url) {
+    try {
+      const parsed = new URL(req.url, 'http://localhost');
+      return parsed.searchParams.get(key)?.trim() || '';
+    } catch {
+      return '';
+    }
+  }
+  return '';
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -100,7 +120,11 @@ async function listDriveApiFiles(query: string, apiKey: string): Promise<RawDriv
   return Array.isArray(data.files) ? data.files : [];
 }
 
-async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<DriveFileItem[] | null> {
+async function fetchCatalogViaDriveApi(
+  folderId: string,
+  heroFolderId: string,
+  apiKey: string
+): Promise<DriveFileItem[] | null> {
   const [rootImages, subfolders] = await Promise.all([
     listDriveApiFiles(
       `'${folderId}' in parents and mimeType contains 'image/' and trashed = false`,
@@ -117,11 +141,13 @@ async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<Drive
   const allItems: DriveFileItem[] = rootImages.map((f) => ({
     ...f,
     category: 'General',
+    mediaType: 'image',
   }));
 
   if (subfolders && subfolders.length > 0) {
+    const productSubfolders = subfolders.filter((sub) => sub.id !== heroFolderId);
     const subfolderResults = await Promise.all(
-      subfolders.map(async (folder) => {
+      productSubfolders.map(async (folder) => {
         const catName = cleanCategoryName(folder.name);
         const imgs = await listDriveApiFiles(
           `'${folder.id}' in parents and mimeType contains 'image/' and trashed = false`,
@@ -130,6 +156,7 @@ async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<Drive
         return (imgs ?? []).map((f) => ({
           ...f,
           category: catName,
+          mediaType: 'image' as const,
         }));
       })
     );
@@ -141,9 +168,30 @@ async function fetchViaDriveApi(folderId: string, apiKey: string): Promise<Drive
   return allItems;
 }
 
+async function fetchHeroViaDriveApi(
+  heroFolderId: string,
+  apiKey: string
+): Promise<DriveFileItem[] | null> {
+  const media = await listDriveApiFiles(
+    `'${heroFolderId}' in parents and (mimeType contains 'image/' or mimeType contains 'video/') and trashed = false`,
+    apiKey
+  );
+  if (media === null) return null;
+
+  return media.map((f) => ({
+    ...f,
+    category: 'Marca',
+    mediaType: f.mimeType?.startsWith('video/') || VIDEO_EXT_REGEX.test(f.name) ? 'video' : 'image',
+  }));
+}
+
 async function parsePublicFolderEntries(
-  folderId: string
-): Promise<{ images: Array<{ id: string; name: string }>; folders: Array<{ id: string; name: string }> }> {
+  folderId: string,
+  allowVideos: boolean
+): Promise<{
+  files: Array<{ id: string; name: string; mediaType: 'image' | 'video' }>;
+  folders: Array<{ id: string; name: string }>;
+}> {
   const res = await fetch(
     `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(folderId)}`,
     {
@@ -153,11 +201,12 @@ async function parsePublicFolderEntries(
       },
     }
   );
-  if (!res.ok) return { images: [], folders: [] };
+  if (!res.ok) return { files: [], folders: [] };
 
   const html = await res.text();
-  const images: Array<{ id: string; name: string }> = [];
+  const files: Array<{ id: string; name: string; mediaType: 'image' | 'video' }> = [];
   const folders: Array<{ id: string; name: string }> = [];
+  const extRegex = allowVideos ? HERO_MEDIA_EXT_REGEX : IMAGE_EXT_REGEX;
 
   const chunks = html.split('id="entry-').slice(1);
   for (const chunk of chunks) {
@@ -172,32 +221,42 @@ async function parsePublicFolderEntries(
 
     if (href.includes('/folders/') || chunk.includes('aria-label="Folder"')) {
       folders.push({ id, name: rawName });
-    } else if (IMAGE_EXT_REGEX.test(rawName)) {
-      images.push({ id, name: rawName });
+    } else if (extRegex.test(rawName)) {
+      files.push({
+        id,
+        name: rawName,
+        mediaType: VIDEO_EXT_REGEX.test(rawName) ? 'video' : 'image',
+      });
     }
   }
 
-  return { images, folders };
+  return { files, folders };
 }
 
-async function fetchViaPublicFolderView(folderId: string): Promise<DriveFileItem[]> {
-  const { images: rootImages, folders } = await parsePublicFolderEntries(folderId);
+async function fetchCatalogViaPublicFolderView(
+  folderId: string,
+  heroFolderId: string
+): Promise<DriveFileItem[]> {
+  const { files: rootImages, folders } = await parsePublicFolderEntries(folderId, false);
   const allItems: DriveFileItem[] = rootImages.map((img) => ({
     id: img.id,
     name: img.name,
     category: 'General',
+    mediaType: 'image',
     createdTime: '',
   }));
 
-  if (folders.length > 0) {
+  const productFolders = folders.filter((sub) => sub.id !== heroFolderId);
+  if (productFolders.length > 0) {
     const subBatches = await Promise.all(
-      folders.map(async (sub) => {
+      productFolders.map(async (sub) => {
         const catName = cleanCategoryName(sub.name);
-        const { images } = await parsePublicFolderEntries(sub.id);
-        return images.map((img) => ({
+        const { files } = await parsePublicFolderEntries(sub.id, false);
+        return files.map((img) => ({
           id: img.id,
           name: img.name,
           category: catName,
+          mediaType: 'image' as const,
           createdTime: '',
         }));
       })
@@ -210,29 +269,49 @@ async function fetchViaPublicFolderView(folderId: string): Promise<DriveFileItem
   return allItems;
 }
 
-export default async function handler(_req: VercelRequestLike, res: VercelResponseLike) {
+async function fetchHeroViaPublicFolderView(heroFolderId: string): Promise<DriveFileItem[]> {
+  const { files } = await parsePublicFolderEntries(heroFolderId, true);
+  return files.map((item) => ({
+    id: item.id,
+    name: item.name,
+    category: 'Marca',
+    mediaType: item.mediaType,
+    createdTime: '',
+  }));
+}
+
+export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
   const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
   const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID?.trim() || DEFAULT_FOLDER_ID;
+  const heroFolderId = process.env.GOOGLE_DRIVE_HERO_FOLDER_ID?.trim() || DEFAULT_HERO_FOLDER_ID;
+  const scope = getQueryParam(req, 'scope').toLowerCase();
+  const isHeroScope = scope === 'hero';
+  const targetFolderId = isHeroScope ? heroFolderId : folderId;
 
   try {
     let files: DriveFileItem[] | null = null;
     let source = 'google-drive-public';
 
     if (apiKey) {
-      files = await fetchViaDriveApi(folderId, apiKey);
+      files = isHeroScope
+        ? await fetchHeroViaDriveApi(heroFolderId, apiKey)
+        : await fetchCatalogViaDriveApi(folderId, heroFolderId, apiKey);
       if (files !== null) {
         source = 'google-drive-api';
       }
     }
 
     if (files === null) {
-      files = await fetchViaPublicFolderView(folderId);
+      files = isHeroScope
+        ? await fetchHeroViaPublicFolderView(heroFolderId)
+        : await fetchCatalogViaPublicFolderView(folderId, heroFolderId);
     }
 
     const photos = files.map((file) => ({
       id: file.id,
       name: cleanFileName(file.name),
-      category: file.category || 'General',
+      category: file.category || (isHeroScope ? 'Marca' : 'General'),
+      mediaType: file.mediaType ?? 'image',
       // Same-origin Vercel proxy URL eliminates Google hotlinking / 403 / CORS errors
       url: `/api/drive-image?id=${encodeURIComponent(file.id)}`,
       fallbackUrl: buildHighResFallbackUrl(file),
@@ -242,15 +321,17 @@ export default async function handler(_req: VercelRequestLike, res: VercelRespon
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       source,
-      folderId,
+      scope: isHeroScope ? 'hero' : 'catalog',
+      folderId: targetFolderId,
       count: photos.length,
       photos,
     });
   } catch (err) {
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.setHeader('Cache-Control', 'public, max-age=30');
     return res.status(200).json({
       source: 'fallback',
-      folderId,
+      scope: isHeroScope ? 'hero' : 'catalog',
+      folderId: targetFolderId,
       error: err instanceof Error ? err.message : 'Unexpected Drive fetch error',
       photos: [],
     });
