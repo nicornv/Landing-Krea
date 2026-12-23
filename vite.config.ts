@@ -366,7 +366,20 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
             }
           }
 
-          const photos = files.map((file) => ({
+          const dedupedFiles = isHeroScope
+            ? (() => {
+                const mp4Names = new Set(
+                  files
+                    .filter((f) => /\.(mp4|webm)$/i.test(f.name))
+                    .map((f) => cleanFileName(f.name).toLowerCase())
+                );
+                return files.filter(
+                  (f) => !(/\.mov$/i.test(f.name) && mp4Names.has(cleanFileName(f.name).toLowerCase()))
+                );
+              })()
+            : files;
+
+          const photos = dedupedFiles.map((file) => ({
             id: file.id,
             name: cleanFileName(file.name),
             category: file.category || (isHeroScope ? 'Marca' : 'General'),

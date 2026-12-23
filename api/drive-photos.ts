@@ -307,7 +307,21 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
         : await fetchCatalogViaPublicFolderView(folderId, heroFolderId);
     }
 
-    const photos = files.map((file) => ({
+    // When both .mp4/.webm and .mov exist with the same base name, prefer the web-optimized .mp4/.webm
+    const dedupedFiles = isHeroScope
+      ? (() => {
+          const mp4Names = new Set(
+            files
+              .filter((f) => /\.(mp4|webm)$/i.test(f.name))
+              .map((f) => cleanFileName(f.name).toLowerCase())
+          );
+          return files.filter(
+            (f) => !(/\.mov$/i.test(f.name) && mp4Names.has(cleanFileName(f.name).toLowerCase()))
+          );
+        })()
+      : files;
+
+    const photos = dedupedFiles.map((file) => ({
       id: file.id,
       name: cleanFileName(file.name),
       category: file.category || (isHeroScope ? 'Marca' : 'General'),
