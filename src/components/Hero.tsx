@@ -2,20 +2,24 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { NEGOCIO, PRODUCTOS } from '../data/kreaData';
+import { useDrivePhotos } from '../hooks/useDrivePhotos';
 import { useHeroDriveMedia } from '../hooks/useHeroDriveMedia';
 import { handleDriveImageError } from '../lib/driveImageFallback';
 import { openInstagramDM } from '../lib/instagramDm';
-import { buildVariedAlternatingRow, type PhotoTone } from '../lib/photoTone';
+import { interleaveByCategoryRoundRobin, type PhotoTone } from '../lib/photoTone';
 import { EDITORIAL_EASE } from '../lib/utils';
 
 const ROTATING_WORDS = ['real.', 'preciso.', 'tangible.', 'físico.'];
 const WORD_SWAP_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-const ORBIT_CARD_COUNT = 8;
+const ORBIT_CARD_COUNT = 10;
 const BASE_ANGULAR_VELOCITY = 0.21; // rad/s (~30s full revolution)
+const HOVER_ZOOM_SCALE = 1.12; // Subtle editorial zoom-in on hover
 
 interface OrbitCardItem {
   id: string;
   image: string;
+  videoUrl?: string;
+  mediaType: 'image' | 'video';
   fallbackUrl?: string;
   alt: string;
   tone: PhotoTone;
@@ -26,11 +30,40 @@ const LOCAL_ORBIT_FALLBACK: OrbitCardItem[] = PRODUCTOS.filter((p) => Boolean(p.
   (p) => ({
     id: `local-${p.id}`,
     image: p.imagen,
+    mediaType: 'image',
     alt: p.nombre,
     tone: (p.tone ?? 'white') as PhotoTone,
     category: p.categoria || 'General',
   })
 );
+
+function distributeEvenly<T>(primary: T[], fillers: T[]): T[] {
+  if (primary.length === 0) return fillers;
+  if (fillers.length === 0) return primary;
+
+  const total = primary.length + fillers.length;
+  const result: T[] = new Array(total);
+  const usedSlots = new Set<number>();
+
+  // Place brand media evenly around the orbital ring so videos/photos are balanced
+  primary.forEach((item, idx) => {
+    let slot = Math.round((idx * total) / primary.length) % total;
+    while (usedSlots.has(slot)) {
+      slot = (slot + 1) % total;
+    }
+    result[slot] = item;
+    usedSlots.add(slot);
+  });
+
+  let fillerIdx = 0;
+  for (let i = 0; i < total; i++) {
+    if (!usedSlots.has(i) && fillerIdx < fillers.length) {
+      result[i] = fillers[fillerIdx++];
+    }
+  }
+
+  return result;
+}
 
 function HandDrawnUnderline({ prefersReduced }: { prefersReduced: boolean | null }) {
   return (
@@ -66,37 +99,63 @@ export function Hero() {
   const angleRef = useRef(-Math.PI / 2);
   const speedRef = useRef(1);
   const targetSpeedRef = useRef(1);
+  const hoveredIndexRef = useRef<number | null>(null);
+  const hoverScalesRef = useRef<number[]>([]);
   const stageSizeRef = useRef({ width: 1440, height: 900 });
 
   const prefersReduced = useReducedMotion();
   const [wordIndex, setWordIndex] = useState(0);
+  const [failedVideos, setFailedVideos] = useState<Record<string, boolean>>({});
   const { media: heroDriveMedia } = useHeroDriveMedia();
+  const { photos: driveProductPhotos } = useDrivePhotos();
 
-  // Feed the Hero orbit exclusively from Google Drive "Fotos / Videos de la marca"
-  // (evenly repeating to fill a balanced 8–10 slot orbit if fewer items exist, with local fallback if offline)
+  // Combine unique brand media (photos + MP4/MOV videos) from "Fotos / Videos de la marca"
+  // and complement with unique product photos (Drive products -> local stock) so NO item ever repeats
   const orbitItems = useMemo<OrbitCardItem[]>(() => {
-    if (heroDriveMedia.length > 0) {
-      const targetCount = Math.min(10, Math.max(ORBIT_CARD_COUNT, heroDriveMedia.length));
-      return Array.from({ length: targetCount }, (_, idx) => {
-        const item = heroDriveMedia[idx % heroDriveMedia.length];
-        return {
-          id: `hero-drive-${item.id}-${idx}`,
-          image: item.url,
-          fallbackUrl: item.fallbackUrl,
-          alt: item.name,
-          tone: idx % 2 === 1 ? 'orange' : 'white',
-          category: 'Marca',
-        };
+    const seenUrls = new Set<string>();
+
+    const brandItems: OrbitCardItem[] = [];
+    for (const item of heroDriveMedia) {
+      if (seenUrls.has(item.url)) continue;
+      seenUrls.add(item.url);
+      brandItems.push({
+        id: `hero-brand-${item.id}`,
+        image: item.url,
+        videoUrl: item.mediaType === 'video' ? item.videoUrl : undefined,
+        mediaType: item.mediaType,
+        fallbackUrl: item.fallbackUrl,
+        alt: item.name,
+        tone: 'white',
+        category: 'Marca',
       });
     }
 
-    return buildVariedAlternatingRow(LOCAL_ORBIT_FALLBACK, ORBIT_CARD_COUNT, 'white', 0).map(
-      (item, idx) => ({
-        ...item,
-        id: `orbit-fallback-${item.id}-${idx}`,
-      })
+    const driveProductsVaried = interleaveByCategoryRoundRobin(
+      driveProductPhotos.map((p) => ({
+        id: `hero-prod-${p.id}`,
+        image: p.url,
+        mediaType: 'image' as const,
+        fallbackUrl: p.fallbackUrl,
+        alt: p.name,
+        tone: p.tone,
+        category: p.category || 'General',
+      }))
     );
-  }, [heroDriveMedia]);
+
+    const productCandidates: OrbitCardItem[] = [...driveProductsVaried, ...LOCAL_ORBIT_FALLBACK];
+    const neededFillers = Math.max(0, ORBIT_CARD_COUNT - brandItems.length);
+    const uniqueFillers: OrbitCardItem[] = [];
+
+    for (const prod of productCandidates) {
+      if (uniqueFillers.length >= neededFillers) break;
+      if (seenUrls.has(prod.image)) continue;
+      seenUrls.add(prod.image);
+      uniqueFillers.push(prod);
+    }
+
+    const primarySlice = brandItems.slice(0, ORBIT_CARD_COUNT);
+    return distributeEvenly(primarySlice, uniqueFillers);
+  }, [heroDriveMedia, driveProductPhotos]);
 
   // Smooth word rotation timer
   useEffect(() => {
@@ -107,7 +166,7 @@ export function Hero() {
     return () => window.clearInterval(interval);
   }, [prefersReduced]);
 
-  // Track stage dimensions + run 60fps elliptical 3D orbit via requestAnimationFrame
+  // Track stage dimensions + run 60fps elliptical 3D orbit with smooth per-card hover zoom
   useEffect(() => {
     const stage = orbitStageRef.current;
     if (!stage) return;
@@ -123,12 +182,16 @@ export function Hero() {
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateDimensions) : null;
     ro?.observe(stage);
 
-    const layoutCards = (baseAngle: number) => {
+    const total = orbitItems.length;
+    if (hoverScalesRef.current.length !== total) {
+      hoverScalesRef.current = new Array(total).fill(1);
+    }
+
+    const layoutCards = (baseAngle: number, dt: number) => {
       const { width, height } = stageSizeRef.current;
       const isMobile = width < 768;
       const isTablet = width >= 768 && width < 1024;
 
-      // Expanded elliptical radii (+22-26% on desktop) for generous breathing room around headline & CTAs
       const rx = isMobile
         ? Math.min(194, width * 0.505)
         : isTablet
@@ -141,8 +204,9 @@ export function Hero() {
           ? Math.min(305, height * 0.37)
           : Math.min(338, height * 0.395);
 
-      const total = orbitItems.length;
       if (total === 0) return;
+
+      const zoomLerp = Math.min(1, dt * 10);
 
       for (let i = 0; i < total; i++) {
         const el = cardRefs.current[i];
@@ -158,18 +222,27 @@ export function Hero() {
         const x = cosT * rx;
         const y = sinT * ry;
 
-        // Spatial depth curves: back -> scale 0.65 / opacity 0.35 / blur 2px; front -> scale 1 / opacity 1 / blur 0px
-        const scale = 0.65 + depth * 0.35;
-        const opacity = 0.35 + depth * 0.65;
-        const blur = (1 - depth) * 2;
+        const isHovered = hoveredIndexRef.current === i;
+        const targetHoverScale = isHovered ? HOVER_ZOOM_SCALE : 1;
+        const currentHoverScale =
+          (hoverScalesRef.current[i] ?? 1) +
+          (targetHoverScale - (hoverScalesRef.current[i] ?? 1)) * zoomLerp;
+        hoverScalesRef.current[i] = currentHoverScale;
+
+        const baseScale = 0.65 + depth * 0.35;
+        const scale = baseScale * currentHoverScale;
+        const opacity = isHovered ? Math.min(1, 0.35 + depth * 0.65 + 0.25) : 0.35 + depth * 0.65;
+        const blur = isHovered ? 0 : (1 - depth) * 2;
         const tiltDeg = cosT * (isMobile ? 4 : 6);
 
-        // Dynamic z-index: back arc stays behind central copy (z-20), front arc rises cleanly below CTAs
         let zIndex: number;
         if (isMobile) {
           zIndex = sinT > 0.62 ? Math.round(21 + depth * 6) : Math.round(4 + depth * 12);
         } else {
           zIndex = sinT > 0.3 ? Math.round(21 + depth * 9) : Math.round(4 + depth * 14);
+        }
+        if (isHovered && !isMobile) {
+          zIndex = Math.max(zIndex, 19);
         }
 
         el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotate(${tiltDeg.toFixed(2)}deg)`;
@@ -179,7 +252,7 @@ export function Hero() {
       }
     };
 
-    layoutCards(angleRef.current);
+    layoutCards(angleRef.current, 0.016);
 
     if (prefersReduced) {
       return () => {
@@ -194,12 +267,11 @@ export function Hero() {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Smoothly lerp speed when hovering over an orbital card
       speedRef.current += (targetSpeedRef.current - speedRef.current) * Math.min(1, dt * 5);
       angleRef.current =
         (angleRef.current + BASE_ANGULAR_VELOCITY * speedRef.current * dt) % (Math.PI * 2);
 
-      layoutCards(angleRef.current);
+      layoutCards(angleRef.current, dt);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -232,43 +304,72 @@ export function Hero() {
         ref={orbitStageRef}
         className="relative mx-auto flex min-h-[calc(100svh-5.5rem)] w-full max-w-[1440px] items-center justify-center px-5 sm:px-8 lg:px-12"
       >
-        {/* 3D Elliptical Orbital Ring (preserves each file's original aspect ratio & format with rounded-xl corners) */}
+        {/* 3D Elliptical Orbital Ring (brand videos + photos + unique products, original aspect ratios, hover zoom-in) */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 flex items-center justify-center"
         >
           {orbitItems.map((item, idx) => {
-            const isOrange = idx % 2 === 1;
+            const isVideoActive =
+              item.mediaType === 'video' && Boolean(item.videoUrl) && !failedVideos[item.id];
+
             return (
               <div
                 key={item.id}
                 ref={(node) => {
                   cardRefs.current[idx] = node;
                 }}
-                onPointerEnter={() => {
-                  targetSpeedRef.current = 0.35;
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    hoveredIndexRef.current = idx;
+                    targetSpeedRef.current = 0.35;
+                  }
                 }}
-                onPointerLeave={() => {
-                  targetSpeedRef.current = 1;
+                onPointerLeave={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    if (hoveredIndexRef.current === idx) {
+                      hoveredIndexRef.current = null;
+                    }
+                    targetSpeedRef.current = 1;
+                  }
                 }}
                 style={{ willChange: 'transform, opacity, filter' }}
                 className="pointer-events-auto absolute inline-flex items-center justify-center overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.16)]"
               >
-                <img
-                  src={item.image}
-                  alt={item.alt}
-                  loading={idx < 4 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  onError={(e) =>
-                    handleDriveImageError(e, {
-                      fallbackUrl: item.fallbackUrl,
-                      tone: isOrange ? 'orange' : 'white',
-                    })
-                  }
-                  className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl"
-                />
+                {isVideoActive ? (
+                  <video
+                    src={item.videoUrl}
+                    poster={item.image}
+                    autoPlay={!prefersReduced}
+                    loop
+                    muted
+                    playsInline
+                    preload="metadata"
+                    onError={() =>
+                      setFailedVideos((prev) => ({
+                        ...prev,
+                        [item.id]: true,
+                      }))
+                    }
+                    className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl object-contain"
+                  />
+                ) : (
+                  <img
+                    src={item.image}
+                    alt={item.alt}
+                    loading={idx < 4 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    onError={(e) =>
+                      handleDriveImageError(e, {
+                        fallbackUrl: item.fallbackUrl,
+                        tone: item.tone,
+                      })
+                    }
+                    className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl"
+                  />
+                )}
               </div>
             );
           })}

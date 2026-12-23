@@ -189,6 +189,74 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
         res.end('Unable to fetch Drive image');
       });
 
+      // 1b) Same-origin streaming video proxy middleware matching api/drive-video.ts
+      server.middlewares.use('/api/drive-video', async (req, res) => {
+        const parsed = new URL(req.url || '', 'http://localhost');
+        const id = parsed.searchParams.get('id')?.trim() || '';
+        if (!id || !SAFE_FILE_ID_REGEX.test(id)) {
+          res.statusCode = 400;
+          res.end('Invalid or missing Drive file id');
+          return;
+        }
+
+        const MAX_CHUNK = 2 * 1024 * 1024;
+        const incomingRange = typeof req.headers.range === 'string' ? req.headers.range : '';
+        let rangeHeader = `bytes=0-${MAX_CHUNK - 1}`;
+        const rangeMatch = incomingRange.match(/bytes=(\d+)-(\d*)/i);
+        if (rangeMatch) {
+          const start = parseInt(rangeMatch[1], 10);
+          const requestedEnd = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : start + MAX_CHUNK - 1;
+          rangeHeader = `bytes=${start}-${Math.max(start, Math.min(requestedEnd, start + MAX_CHUNK - 1))}`;
+        }
+
+        const apiKey = env.GOOGLE_DRIVE_API_KEY?.trim();
+        const encodedId = encodeURIComponent(id);
+        const candidates: string[] = [];
+        if (apiKey) {
+          candidates.push(
+            `https://www.googleapis.com/drive/v3/files/${encodedId}?alt=media&key=${encodeURIComponent(apiKey)}`
+          );
+        }
+        candidates.push(
+          `https://drive.usercontent.google.com/download?id=${encodedId}&export=download&confirm=t`,
+          `https://drive.google.com/uc?export=download&id=${encodedId}&confirm=t`
+        );
+
+        for (const upstreamUrl of candidates) {
+          try {
+            const upstream = await fetch(upstreamUrl, {
+              redirect: 'follow',
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveVideoProxy/1.0)',
+                Range: rangeHeader,
+              },
+            });
+            if (upstream.status !== 200 && upstream.status !== 206) continue;
+
+            const rawType = (upstream.headers.get('content-type') || '').toLowerCase();
+            if (rawType.includes('text/html')) continue;
+
+            const arrayBuf = await upstream.arrayBuffer();
+            if (arrayBuf.byteLength === 0) continue;
+
+            const contentRange = upstream.headers.get('content-range');
+            res.statusCode = upstream.status === 206 || contentRange ? 206 : 200;
+            res.setHeader('Content-Type', rawType.startsWith('video/webm') ? 'video/webm' : 'video/mp4');
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Content-Length', String(arrayBuf.byteLength));
+            if (contentRange) res.setHeader('Content-Range', contentRange);
+            res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+            res.end(Buffer.from(arrayBuf));
+            return;
+          } catch {
+            // Try next candidate
+          }
+        }
+
+        res.statusCode = 502;
+        res.end('Unable to stream Drive video');
+      });
+
       // 2) Live Drive folder + subfolder listing middleware matching api/drive-photos.ts
       server.middlewares.use('/api/drive-photos', async (req, res) => {
         const parsed = new URL(req.url || '', 'http://localhost');
@@ -304,6 +372,10 @@ function kreaDriveSyncPlugin(env: Record<string, string>): Plugin {
             category: file.category || (isHeroScope ? 'Marca' : 'General'),
             mediaType: file.mediaType ?? 'image',
             url: `/api/drive-image?id=${encodeURIComponent(file.id)}`,
+            videoUrl:
+              file.mediaType === 'video'
+                ? `/api/drive-video?id=${encodeURIComponent(file.id)}`
+                : undefined,
             fallbackUrl: file.thumbnailLink
               ? file.thumbnailLink.replace(/=s\d+[^&]*/i, '=s1200')
               : `https://drive.google.com/thumbnail?id=${encodeURIComponent(file.id)}&sz=w1200`,

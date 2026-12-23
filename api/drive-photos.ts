@@ -314,6 +314,10 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       mediaType: file.mediaType ?? 'image',
       // Same-origin Vercel proxy URL eliminates Google hotlinking / 403 / CORS errors
       url: `/api/drive-image?id=${encodeURIComponent(file.id)}`,
+      videoUrl:
+        file.mediaType === 'video'
+          ? `/api/drive-video?id=${encodeURIComponent(file.id)}`
+          : undefined,
       fallbackUrl: buildHighResFallbackUrl(file),
       createdTime: file.createdTime ?? '',
     }));

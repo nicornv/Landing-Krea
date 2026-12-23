@@ -4,6 +4,7 @@ export interface HeroDriveMedia {
   id: string;
   name: string;
   url: string;
+  videoUrl?: string;
   fallbackUrl?: string;
   mediaType: 'image' | 'video';
   createdTime: string;
@@ -13,6 +14,7 @@ interface RawHeroDriveMedia {
   id: string;
   name: string;
   url: string;
+  videoUrl?: string;
   fallbackUrl?: string;
   mediaType?: 'image' | 'video';
   createdTime?: string;
@@ -59,6 +61,7 @@ async function fetchHeroMediaFresh(): Promise<HeroDriveMedia[]> {
           id: item.id,
           name: item.name,
           url: item.url,
+          videoUrl: item.videoUrl,
           fallbackUrl: item.fallbackUrl,
           mediaType: item.mediaType === 'video' ? 'video' : 'image',
           createdTime: item.createdTime ?? '',
