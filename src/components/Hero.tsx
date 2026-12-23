@@ -65,6 +65,80 @@ function distributeEvenly<T>(primary: T[], fillers: T[]): T[] {
   return result;
 }
 
+function OrbitLoopVideo({
+  src,
+  poster,
+  prefersReduced,
+  onError,
+}: {
+  src: string;
+  poster: string;
+  prefersReduced: boolean | null;
+  onError: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+
+    // Set DOM properties directly to avoid React's muted attribute quirk that blocks autoplay
+    el.muted = true;
+    el.defaultMuted = true;
+    el.loop = true;
+    el.playsInline = true;
+
+    const tryPlay = () => {
+      if (prefersReduced) return;
+      if (document.visibilityState !== 'visible') return;
+      if (el.paused) {
+        void el.play().catch(() => {});
+      }
+    };
+
+    const handleEnded = () => {
+      if (prefersReduced) return;
+      el.currentTime = 0;
+      void el.play().catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        tryPlay();
+      }
+    };
+
+    el.addEventListener('loadeddata', tryPlay);
+    el.addEventListener('canplay', tryPlay);
+    el.addEventListener('ended', handleEnded);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    tryPlay();
+
+    return () => {
+      el.removeEventListener('loadeddata', tryPlay);
+      el.removeEventListener('canplay', tryPlay);
+      el.removeEventListener('ended', handleEnded);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [src, prefersReduced]);
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      poster={poster}
+      autoPlay={!prefersReduced}
+      loop
+      muted
+      playsInline
+      preload="auto"
+      onError={onError}
+      className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl object-contain"
+    />
+  );
+}
+
 function HandDrawnUnderline({ prefersReduced }: { prefersReduced: boolean | null }) {
   return (
     <svg
@@ -336,22 +410,17 @@ export function Hero() {
                 style={{ willChange: 'transform, opacity, filter' }}
                 className="pointer-events-auto absolute inline-flex items-center justify-center overflow-hidden rounded-xl border-0 shadow-[0_14px_34px_rgba(17,17,19,0.16)]"
               >
-                {isVideoActive ? (
-                  <video
+                {isVideoActive && item.videoUrl ? (
+                  <OrbitLoopVideo
                     src={item.videoUrl}
                     poster={item.image}
-                    autoPlay={!prefersReduced}
-                    loop
-                    muted
-                    playsInline
-                    preload="metadata"
+                    prefersReduced={prefersReduced}
                     onError={() =>
                       setFailedVideos((prev) => ({
                         ...prev,
                         [item.id]: true,
                       }))
                     }
-                    className="block h-auto w-auto max-h-[82px] max-w-[82px] sm:max-h-[126px] sm:max-w-[126px] lg:max-h-[148px] lg:max-w-[148px] select-none rounded-xl object-contain"
                   />
                 ) : (
                   <img
