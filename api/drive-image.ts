@@ -1,8 +1,11 @@
-const SAFE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,120}$/;
-// Only pass browser-renderable image MIME types (skip raw image/heic or video/quicktime so thumbnail JPEG is used)
-const WEB_IMAGE_MIME_REGEX = /^image\/(jpeg|jpg|png|webp|avif|gif)/i;
+const SAFE_FILE_ID_REGEX = /^[a-zA-Z0-9_-]{10,80}$/;
+// Only pass browser-renderable image MIME types (never HTML/SVG/HEIC/video)
+const WEB_IMAGE_MIME_REGEX = /^image\/(jpeg|jpg|png|webp|avif|gif)(?:\s*;|$)/i;
+const UPSTREAM_TIMEOUT_MS = 8000;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB cap (below Vercel's 4.5 MB serverless limit)
 
 interface VercelRequestLike {
+  method?: string;
   url?: string;
   query?: Record<string, string | string[] | undefined>;
 }
@@ -33,10 +36,18 @@ function getFileId(req: VercelRequestLike): string {
 }
 
 export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(405).send('Method not allowed');
+  }
+
   const id = getFileId(req);
 
   if (!id || !SAFE_FILE_ID_REGEX.test(id)) {
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(400).send('Invalid or missing Drive file id');
   }
 
@@ -59,6 +70,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     try {
       const upstream = await fetch(url, {
         redirect: 'follow',
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         headers: {
           'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveProxy/1.0)',
           Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
@@ -70,8 +82,11 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       const contentType = upstream.headers.get('content-type') || '';
       if (!WEB_IMAGE_MIME_REGEX.test(contentType)) continue;
 
+      const declaredLength = Number(upstream.headers.get('content-length') || '0');
+      if (declaredLength > MAX_IMAGE_BYTES) continue;
+
       const buffer = await upstream.arrayBuffer();
-      if (buffer.byteLength === 0) continue;
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_IMAGE_BYTES) continue;
 
       res.setHeader('Content-Type', contentType);
       res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
@@ -83,5 +98,6 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
   }
 
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   return res.status(502).send('Unable to fetch Drive image');
 }

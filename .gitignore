@@ -3,10 +3,11 @@ node_modules/
 dist/
 *.log
 
-# Local environment & Netlify CLI state
+# Local environment & deploy CLI state
 .env
 .env.local
 .env.*.local
+.vercel/
 .netlify/
 
 # Local design references & large screen recordings (not needed for production deploy)

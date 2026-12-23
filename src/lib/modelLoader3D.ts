@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
 import { unzipSync } from 'fflate';
 
+export const MAX_3D_FILE_BYTES = 25 * 1024 * 1024; // 25 MB upload cap
+const MAX_UNZIPPED_3MF_BYTES = 60 * 1024 * 1024; // 60 MB cumulative unzipped cap (zip-bomb guard)
+const MAX_3MF_MODEL_ENTRIES = 64;
+const MAX_TRIANGLES = 2_000_000;
+
 export interface LoadedPart {
   id: string;
   label: string;
@@ -13,7 +18,22 @@ export interface LoadedModelResult {
   parts: LoadedPart[];
 }
 
-/** Apply live material cleanly to every mesh in an Object3D tree */
+function disposeMaterialList(mat: THREE.Material | THREE.Material[] | undefined, keep: THREE.Material): void {
+  if (!mat) return;
+  const list = Array.isArray(mat) ? mat : [mat];
+  for (const m of list) {
+    if (m && m !== keep) {
+      const std = m as THREE.MeshStandardMaterial;
+      std.map?.dispose();
+      std.normalMap?.dispose();
+      std.roughnessMap?.dispose();
+      std.metalnessMap?.dispose();
+      m.dispose();
+    }
+  }
+}
+
+/** Apply live material cleanly to every mesh in an Object3D tree, disposing replaced materials */
 function applyMaterialToAllMeshes(obj: THREE.Object3D, material: THREE.Material): number {
   let count = 0;
   obj.traverse((child) => {
@@ -27,6 +47,7 @@ function applyMaterialToAllMeshes(obj: THREE.Object3D, material: THREE.Material)
           mesh.geometry.deleteAttribute('color');
         }
       }
+      disposeMaterialList(mesh.material, material);
       mesh.material = material;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -56,6 +77,9 @@ function parseModelXmlToMeshes(xmlText: string, material: THREE.Material): THREE
         parseFloat(v.getAttribute('z') || '0'),
       ]);
       const triEls = Array.from(meshEl.getElementsByTagName('triangle'));
+      if (triEls.length > MAX_TRIANGLES) {
+        throw new Error('El modelo supera el límite máximo de triángulos permitido.');
+      }
       for (const tri of triEls) {
         const v1 = verts[parseInt(tri.getAttribute('v1') || '0', 10)];
         const v2 = verts[parseInt(tri.getAttribute('v2') || '0', 10)];
@@ -191,6 +215,9 @@ export function parseSTLToModel(buffer: ArrayBuffer, material: THREE.Material): 
 
   if (isBinary) {
     const triCount = view.getUint32(80, true);
+    if (triCount > MAX_TRIANGLES) {
+      throw new Error('El archivo .STL supera el límite máximo de geometría permitido.');
+    }
     const positions = new Float32Array(triCount * 9);
     let offset = 84;
     for (let i = 0; i < triCount; i++) {
@@ -225,6 +252,9 @@ export function parseSTLToModel(buffer: ArrayBuffer, material: THREE.Material): 
       vertRegex.lastIndex = 0;
       while ((match = vertRegex.exec(block)) !== null) {
         verts.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+        if (verts.length > MAX_TRIANGLES * 9) {
+          throw new Error('El archivo .STL supera el límite máximo de geometría permitido.');
+        }
       }
       if (verts.length >= 9) {
         const geometry = new THREE.BufferGeometry();
@@ -249,7 +279,29 @@ export function parseSTLToModel(buffer: ArrayBuffer, material: THREE.Material): 
 
 /** Parse .3MF supporting multi-plate Metadata/plate_*.model, 3D/Objects/*.model, and ThreeMFLoader */
 export function parse3MFToModel(buffer: ArrayBuffer, material: THREE.Material): LoadedModelResult {
-  const files = unzipSync(new Uint8Array(buffer));
+  if (buffer.byteLength > MAX_3D_FILE_BYTES) {
+    throw new Error('El archivo supera el tamaño máximo permitido (25 MB).');
+  }
+
+  // Zip-bomb & path-traversal guard: only decompress safe .model entries within strict size/count bounds
+  let totalUnzipped = 0;
+  let acceptedModels = 0;
+  const files = unzipSync(new Uint8Array(buffer), {
+    filter(file) {
+      const safePath = !file.name.includes('..') && !file.name.startsWith('/') && !file.name.includes('\\');
+      if (!safePath) return false;
+      if (!file.name.toLowerCase().endsWith('.model')) return false;
+      if (acceptedModels >= MAX_3MF_MODEL_ENTRIES) {
+        throw new Error('El archivo .3MF contiene demasiadas sub-mallas.');
+      }
+      totalUnzipped += file.originalSize || 0;
+      if (totalUnzipped > MAX_UNZIPPED_3MF_BYTES) {
+        throw new Error('El archivo .3MF excede el límite seguro al descomprimirse.');
+      }
+      acceptedModels++;
+      return true;
+    },
+  });
   const fileKeys = Object.keys(files);
 
   const partGroups: THREE.Group[] = [];

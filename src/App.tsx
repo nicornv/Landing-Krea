@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { MotionConfig } from 'framer-motion';
 import Lenis from 'lenis';
 import { Navbar } from './components/Navbar';
@@ -7,10 +7,13 @@ import { EditorialStatement } from './components/EditorialStatement';
 import { GalleryWall } from './components/GalleryWall';
 import { CatalogSection } from './components/CatalogSection';
 import { ManifestoSection } from './components/ManifestoSection';
-import { Prototype3DSection } from './components/Prototype3DSection';
 import { ContactCTA } from './components/ContactCTA';
 import { TraditionalFooter } from './components/TraditionalFooter';
 import { InstagramDmToast } from './components/InstagramDmToast';
+
+const Prototype3DSection = lazy(() =>
+  import('./components/Prototype3DSection').then((m) => ({ default: m.Prototype3DSection }))
+);
 
 export function App() {
 
@@ -64,7 +67,17 @@ export function App() {
           <GalleryWall />
           <CatalogSection />
           <ManifestoSection />
-          <Prototype3DSection />
+          <Suspense
+            fallback={
+              <section id="prototipo-3d" className="bg-white pt-24 pb-24 sm:pt-32">
+                <div className="mx-auto max-w-[1320px] px-5 sm:px-8 lg:px-12">
+                  <div className="h-[520px] w-full rounded-xl bg-[#111113]/95" />
+                </div>
+              </section>
+            }
+          >
+            <Prototype3DSection />
+          </Suspense>
           <ContactCTA />
         </main>
 

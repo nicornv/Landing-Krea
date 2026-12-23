@@ -1,11 +1,14 @@
 const DEFAULT_FOLDER_ID = '101NZ0K5mSBXgu8D-GvXdluffuS5Qit6c';
 const DEFAULT_HERO_FOLDER_ID = '1DZ1N3sLSfDoqEDcGxJpUDIGKRtLPNNeh';
+const SAFE_FOLDER_ID_REGEX = /^[a-zA-Z0-9_-]{10,80}$/;
+const UPSTREAM_TIMEOUT_MS = 8000;
 
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif|heic|heif)$/i;
 const VIDEO_EXT_REGEX = /\.(mov|mp4|webm|m4v)$/i;
 const HERO_MEDIA_EXT_REGEX = /\.(jpe?g|png|webp|avif|gif|heic|heif|mov|mp4|webm|m4v)$/i;
 
 interface VercelRequestLike {
+  method?: string;
   url?: string;
   query?: Record<string, string | string[] | undefined>;
 }
@@ -37,6 +40,11 @@ interface RawDriveApiFile {
 interface DriveFilesResponse {
   files?: RawDriveApiFile[];
   error?: { message?: string };
+}
+
+function sanitizeFolderId(raw: string | undefined, fallback: string): string {
+  const trimmed = raw?.trim() || '';
+  return SAFE_FOLDER_ID_REGEX.test(trimmed) ? trimmed : fallback;
 }
 
 function getQueryParam(req: VercelRequestLike, key: string): string {
@@ -112,7 +120,10 @@ async function listDriveApiFiles(query: string, apiKey: string): Promise<RawDriv
 
   const driveRes = await fetch(
     `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
-    { headers: { Accept: 'application/json' } }
+    {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    }
   );
 
   if (!driveRes.ok) return null;
@@ -145,7 +156,9 @@ async function fetchCatalogViaDriveApi(
   }));
 
   if (subfolders && subfolders.length > 0) {
-    const productSubfolders = subfolders.filter((sub) => sub.id !== heroFolderId);
+    const productSubfolders = subfolders.filter(
+      (sub) => sub.id !== heroFolderId && SAFE_FOLDER_ID_REGEX.test(sub.id)
+    );
     const subfolderResults = await Promise.all(
       productSubfolders.map(async (folder) => {
         const catName = cleanCategoryName(folder.name);
@@ -199,6 +212,7 @@ async function parsePublicFolderEntries(
         'User-Agent': 'Mozilla/5.0 (compatible; KreaDriveSync/1.0)',
         Accept: 'text/html',
       },
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     }
   );
   if (!res.ok) return { files: [], folders: [] };
@@ -215,6 +229,8 @@ async function parsePublicFolderEntries(
     if (!idMatch || !titleMatch) continue;
 
     const id = idMatch[1].trim();
+    if (!SAFE_FOLDER_ID_REGEX.test(id)) continue;
+
     const rawName = decodeHtmlEntities(titleMatch[1].trim());
     const hrefMatch = chunk.match(/href="([^"]+)"/);
     const href = hrefMatch ? hrefMatch[1] : '';
@@ -281,9 +297,19 @@ async function fetchHeroViaPublicFolderView(heroFolderId: string): Promise<Drive
 }
 
 export default async function handler(req: VercelRequestLike, res: VercelResponseLike) {
+  const method = (req.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
   const apiKey = process.env.GOOGLE_DRIVE_API_KEY?.trim();
-  const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID?.trim() || DEFAULT_FOLDER_ID;
-  const heroFolderId = process.env.GOOGLE_DRIVE_HERO_FOLDER_ID?.trim() || DEFAULT_HERO_FOLDER_ID;
+  const folderId = sanitizeFolderId(process.env.GOOGLE_DRIVE_FOLDER_ID, DEFAULT_FOLDER_ID);
+  const heroFolderId = sanitizeFolderId(
+    process.env.GOOGLE_DRIVE_HERO_FOLDER_ID,
+    DEFAULT_HERO_FOLDER_ID
+  );
   const scope = getQueryParam(req, 'scope').toLowerCase();
   const isHeroScope = scope === 'hero';
   const targetFolderId = isHeroScope ? heroFolderId : folderId;
@@ -326,7 +352,6 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       name: cleanFileName(file.name),
       category: file.category || (isHeroScope ? 'Marca' : 'General'),
       mediaType: file.mediaType ?? 'image',
-      // Same-origin Vercel proxy URL eliminates Google hotlinking / 403 / CORS errors
       url: `/api/drive-image?id=${encodeURIComponent(file.id)}`,
       videoUrl:
         file.mediaType === 'video'
@@ -337,6 +362,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
     }));
 
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=60');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).json({
       source,
       scope: isHeroScope ? 'hero' : 'catalog',
@@ -344,13 +370,14 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
       count: photos.length,
       photos,
     });
-  } catch (err) {
+  } catch {
     res.setHeader('Cache-Control', 'public, max-age=30');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).json({
       source: 'fallback',
       scope: isHeroScope ? 'hero' : 'catalog',
       folderId: targetFolderId,
-      error: err instanceof Error ? err.message : 'Unexpected Drive fetch error',
+      error: 'Unable to load Drive photos',
       photos: [],
     });
   }

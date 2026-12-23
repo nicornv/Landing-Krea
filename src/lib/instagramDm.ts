@@ -53,8 +53,9 @@ function fallbackExecCommandCopy(text: string): void {
 }
 
 /**
- * Copies the default KREA inquiry message to the clipboard, shows a subtle toast,
- * and opens Instagram DM directly in a new tab within the user's click gesture.
+ * Copies the default KREA inquiry message to the clipboard and shows a subtle toast.
+ * When invoked on a native <a target="_blank" rel="noopener noreferrer">, lets the anchor
+ * navigate directly (avoiding double tabs when window.open returns null under noopener).
  */
 export function openInstagramDM(
   event?: MouseEvent<HTMLElement>,
@@ -63,10 +64,12 @@ export function openInstagramDM(
   copyTextBestEffort(message);
   notifyDmToast('Mensaje copiado — pegalo en el chat');
 
-  if (typeof window !== 'undefined') {
-    const popup = window.open(INSTAGRAM_DM_URL, '_blank', 'noopener,noreferrer');
-    if (popup && event) {
-      event.preventDefault();
-    }
+  const isNativeAnchor =
+    typeof HTMLAnchorElement !== 'undefined' &&
+    event?.currentTarget instanceof HTMLAnchorElement &&
+    Boolean(event.currentTarget.getAttribute('href'));
+
+  if (!isNativeAnchor && typeof window !== 'undefined') {
+    window.open(INSTAGRAM_DM_URL, '_blank', 'noopener,noreferrer');
   }
 }

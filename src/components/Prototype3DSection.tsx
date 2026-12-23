@@ -7,6 +7,7 @@ import { openInstagramDM } from '../lib/instagramDm';
 import {
   computeFitCameraDistance,
   disposeObjectGeometries,
+  MAX_3D_FILE_BYTES,
   parse3MFToModel,
   parseSTLToModel,
   type LoadedPart,
@@ -240,28 +241,27 @@ export function Prototype3DSection() {
       new THREE.Vector3(-8, -0.675, 0),
       new THREE.Vector3(8, -0.675, 0),
     ]);
-    scene.add(
-      new THREE.Line(
-        xAxisGeo,
-        new THREE.LineBasicMaterial({ color: 0xd8522e, transparent: true, opacity: 0.45 })
-      )
-    );
+    const xAxisMat = new THREE.LineBasicMaterial({
+      color: 0xd8522e,
+      transparent: true,
+      opacity: 0.45,
+    });
+    scene.add(new THREE.Line(xAxisGeo, xAxisMat));
 
     const zAxisGeo = new THREE.BufferGeometry().setFromPoints([
       new THREE.Vector3(0, -0.675, -8),
       new THREE.Vector3(0, -0.675, 8),
     ]);
-    scene.add(
-      new THREE.Line(
-        zAxisGeo,
-        new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.35 })
-      )
-    );
+    const zAxisMat = new THREE.LineBasicMaterial({
+      color: 0x3b82f6,
+      transparent: true,
+      opacity: 0.35,
+    });
+    scene.add(new THREE.Line(zAxisGeo, zAxisMat));
 
-    const shadowPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(14, 14),
-      new THREE.ShadowMaterial({ opacity: 0.28 })
-    );
+    const shadowPlaneGeo = new THREE.PlaneGeometry(14, 14);
+    const shadowPlaneMat = new THREE.ShadowMaterial({ opacity: 0.28 });
+    const shadowPlane = new THREE.Mesh(shadowPlaneGeo, shadowPlaneMat);
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = -0.67;
     shadowPlane.receiveShadow = true;
@@ -536,6 +536,14 @@ export function Prototype3DSection() {
         disposeObjectGeometries(customModelRoot);
       }
       disposeObjectGeometries(kreaLogoMesh);
+      grid.geometry.dispose();
+      gridMats.forEach((m) => m.dispose());
+      xAxisGeo.dispose();
+      xAxisMat.dispose();
+      zAxisGeo.dispose();
+      zAxisMat.dispose();
+      shadowPlaneGeo.dispose();
+      shadowPlaneMat.dispose();
       pieceMat.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === host) {
@@ -552,6 +560,11 @@ export function Prototype3DSection() {
 
     if (!is3mf && !isStl) {
       setFileError('Formato no soportado. Subí un archivo .STL o .3MF válido.');
+      return;
+    }
+
+    if (file.size > MAX_3D_FILE_BYTES) {
+      setFileError('El archivo supera el tamaño máximo permitido de 25 MB.');
       return;
     }
 
