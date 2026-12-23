@@ -239,7 +239,7 @@ export default async function handler(_req: VercelRequestLike, res: VercelRespon
       createdTime: file.createdTime ?? '',
     }));
 
-    res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=600');
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=30, stale-while-revalidate=60');
     return res.status(200).json({
       source,
       folderId,

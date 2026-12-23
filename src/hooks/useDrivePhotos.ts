@@ -44,7 +44,7 @@ async function fetchDrivePhotosFresh(): Promise<DrivePhoto[]> {
     try {
       const res = await fetch('/api/drive-photos', {
         headers: { Accept: 'application/json' },
-        cache: import.meta.env.DEV ? 'no-store' : 'default',
+        cache: import.meta.env.DEV ? 'no-store' : 'no-cache',
       });
       if (!res.ok) return latestPhotos;
       const contentType = res.headers.get('content-type') || '';
