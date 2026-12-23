@@ -35,6 +35,7 @@ interface RingSlot {
 }
 
 const SETTLE_LERP = 0.26; // Snappy 60fps settle factor
+const INTERACTION_COOLDOWN_MS = 3800; // Wait ~3.8s after touch/drag/scroll before resuming auto-advance
 
 function positiveMod(n: number, m: number): number {
   if (m <= 0) return 0;
@@ -90,9 +91,18 @@ export function CoverflowCarousel({
   const posRef = useRef(0);
   const targetRef = useRef(0);
   const activeIndexRef = useRef(0);
-  const isPausedRef = useRef(false);
+  const isHoveringRef = useRef(false);
+  const isTouchingRef = useRef(false);
+  const resumeAtRef = useRef(0);
+  const lastAdvanceAtRef = useRef(Date.now());
   const wheelAccumRef = useRef(0);
   const wheelResetTimerRef = useRef<number | null>(null);
+
+  const bumpInteractionCooldown = useCallback((ms: number = INTERACTION_COOLDOWN_MS) => {
+    const now = Date.now();
+    resumeAtRef.current = Math.max(resumeAtRef.current, now + ms);
+    lastAdvanceAtRef.current = now;
+  }, []);
 
   const dragRef = useRef<{
     active: boolean;
@@ -142,6 +152,7 @@ export function CoverflowCarousel({
   const goToOriginal = useCallback(
     (originalIdx: number) => {
       if (count <= 1) return;
+      bumpInteractionCooldown();
       if (effectiveLoop) {
         const currentRounded = Math.round(targetRef.current);
         const currentMod = positiveMod(currentRounded, count);
@@ -153,12 +164,13 @@ export function CoverflowCarousel({
         targetRef.current = Math.max(0, Math.min(count - 1, originalIdx));
       }
     },
-    [count, effectiveLoop]
+    [count, effectiveLoop, bumpInteractionCooldown]
   );
 
   const goToSlot = useCallback(
     (slotIndex: number) => {
       if (count <= 1) return;
+      bumpInteractionCooldown();
       if (effectiveLoop) {
         const offset = circularSignedOffset(slotIndex, posRef.current, ringCount);
         targetRef.current = Math.round(posRef.current + offset);
@@ -166,10 +178,11 @@ export function CoverflowCarousel({
         targetRef.current = Math.max(0, Math.min(count - 1, slotIndex));
       }
     },
-    [count, effectiveLoop, ringCount]
+    [count, effectiveLoop, ringCount, bumpInteractionCooldown]
   );
 
-  // Gentle auto-advance pausing on hover or pointer drag
+  // Gentle auto-advance pausing immediately on mouse hover, touch, drag, vertical scroll cancel, or tab hidden
+  // Resumes smoothly ONLY after INTERACTION_COOLDOWN_MS (~3.8s) of inactivity
   useEffect(() => {
     if (!autoPlayMs || autoPlayMs <= 0 || count <= 1) return;
     if (
@@ -179,10 +192,19 @@ export function CoverflowCarousel({
       return;
     }
 
+    lastAdvanceAtRef.current = Date.now();
+
     const timer = window.setInterval(() => {
-      if (isPausedRef.current || dragRef.current.active) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (isHoveringRef.current || isTouchingRef.current || dragRef.current.active) return;
+
+      const now = Date.now();
+      if (now < resumeAtRef.current) return;
+      if (now - lastAdvanceAtRef.current < autoPlayMs) return;
+
+      lastAdvanceAtRef.current = now;
       stepBy(1);
-    }, autoPlayMs);
+    }, 350);
 
     return () => window.clearInterval(timer);
   }, [autoPlayMs, count, stepBy]);
@@ -316,6 +338,7 @@ export function CoverflowCarousel({
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 4) return;
       e.preventDefault();
+      bumpInteractionCooldown();
 
       wheelAccumRef.current += e.deltaX;
       const stepPx = 115;
@@ -342,7 +365,11 @@ export function CoverflowCarousel({
     if (count <= 1) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-    isPausedRef.current = true;
+    if (e.pointerType !== 'mouse') {
+      isTouchingRef.current = true;
+    }
+    bumpInteractionCooldown();
+
     const now = performance.now();
     dragRef.current = {
       active: true,
@@ -359,6 +386,11 @@ export function CoverflowCarousel({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') {
+      isTouchingRef.current = true;
+      bumpInteractionCooldown();
+    }
+
     const drag = dragRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
 
@@ -370,6 +402,7 @@ export function CoverflowCarousel({
       if (Math.abs(dy) > Math.abs(dx) * 1.15) {
         drag.axisLocked = 'y';
         drag.active = false;
+        bumpInteractionCooldown();
         return;
       }
       drag.axisLocked = 'x';
@@ -383,6 +416,7 @@ export function CoverflowCarousel({
     }
 
     if (drag.axisLocked === 'x') {
+      bumpInteractionCooldown();
       const now = performance.now();
       const dt = Math.max(1, now - drag.lastTime);
       const instantVel = (e.clientX - drag.lastX) / dt;
@@ -400,6 +434,12 @@ export function CoverflowCarousel({
   };
 
   const finishPointerDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Always treat pointerup & pointercancel (e.g. vertical scroll takeover) as an interaction -> reset cooldown
+    if (e.pointerType !== 'mouse') {
+      isTouchingRef.current = false;
+    }
+    bumpInteractionCooldown();
+
     const drag = dragRef.current;
     if (drag.pointerId !== e.pointerId) return;
 
@@ -424,18 +464,31 @@ export function CoverflowCarousel({
     drag.pointerId = null;
     drag.axisLocked = 'none';
     setIsDragging(false);
+  };
 
-    if (e.pointerType === 'touch') {
-      isPausedRef.current = false;
-    }
+  const handleTouchStart = () => {
+    isTouchingRef.current = true;
+    bumpInteractionCooldown();
+  };
+
+  const handleTouchMove = () => {
+    isTouchingRef.current = true;
+    bumpInteractionCooldown();
+  };
+
+  const handleTouchEndOrCancel = () => {
+    isTouchingRef.current = false;
+    bumpInteractionCooldown();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
+      bumpInteractionCooldown();
       stepBy(1);
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      bumpInteractionCooldown();
       stepBy(-1);
     }
   };
@@ -448,21 +501,27 @@ export function CoverflowCarousel({
   return (
     <div
       className={cn('relative w-full select-none', className)}
-      onPointerEnter={() => {
-        isPausedRef.current = true;
-      }}
-      onPointerLeave={() => {
-        if (!dragRef.current.active) {
-          isPausedRef.current = false;
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') {
+          isHoveringRef.current = true;
         }
       }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') {
+          isHoveringRef.current = false;
+        }
+      }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEndOrCancel}
+      onTouchCancel={handleTouchEndOrCancel}
     >
       {/* 3D Perspective Coverflow Stage with smooth horizontal edge mask */}
       <div
         ref={stageRef}
         role="region"
         aria-roledescription="carousel"
-        aria-label="Piezas destacadas"
+        aria-label="Nuestras piezas"
         tabIndex={0}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
